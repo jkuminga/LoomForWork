@@ -1,0 +1,49 @@
+# LoomForWork 변경 이력
+
+이 문서는 npm 배포 기준 이후의 커밋을 릴리스 준비 단위로 기록한다. 각 변경을 커밋 단위로 보존하고, 새 버전을 게시할 때 포함 범위와 버전 번호를 결정한다.
+
+## 배포 기준점: `loomforwork@0.1.0`
+
+- npm registry의 `gitHead`(패키지 소스에 해당하는 Git 커밋 해시)는 `a7e9ec56f5e0c4013b92363b1c3122f97e13816b` (`chore: prepare npm package contents and metadata`, 2026-11-26)다.
+- 기준 커밋의 `package.json` 버전도 `0.1.0`이다. 이 저장소에는 버전 태그가 없어 npm registry의 `gitHead`를 기준으로 삼았다.
+- 확인 출처: [npm registry의 0.1.0 메타데이터](https://registry.npmjs.org/loomforwork/0.1.0)
+
+## 0.1.0 이후 커밋 — 다음 배포 후보, 버전 미정
+
+### `627e4a5` — `guide for update version and policy` (2026-11-26)
+
+- `docs/release-version-guide.md`에 버전 선택과 게시 기준을 기록했다. 수정 버전은 기존 동작을 유지하는 버그 수정, 기능 버전은 새 기능이나 사용법 변경, `1.0.0`은 핵심 사용법과 업데이트가 안정된 뒤 사용하도록 권고한다.
+- 기존 `0.1.0` 설치본의 업데이트를 검증하고 `installer/update-compatibility.json`의 `compatible_from`(업데이트 호환성이 검증된 기존 버전 목록)에 검증된 버전만 추가하도록 정했다.
+- 최상위 `docs/` 문서만 추가한 커밋이며 npm 패키지 파일 목록에는 포함되지 않는다.
+
+### `85fd3de` — `feat: add Feature links to existing WorkItems` (2026-11-26)
+
+- 기존 Draft·backlog·ready WI에서 `feature_id`(WI의 소속 Feature ID)를 연결·변경·해제할 수 있게 했다. API와 상태 저장소에서도 대상과 WI 상태를 검증한다.
+- 기존 WI 편집은 Draft 생성과 같은 카드형 Feature 선택 팝업을 사용한다. 새 Draft 선택 목록과 서버 양쪽에서 `cancelled` Feature의 신규 연결을 막는다. 이미 취소 Feature가 연결된 WI는 기존 연결을 유지하거나 해제할 수 있다.
+- Feature(여러 WI를 묶는 상위 목표)의 상태 자동 전이와 완료 제한은 설계 문서에 제안으로 기록했으며 이 커밋에서는 구현하지 않았다.
+- `lfw/` 코드와 설계 문서 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
+
+### `b728b68` — `feat: show project directory in Control Center` (2026-11-26)
+
+- Control Center 실행기가 프로젝트 루트 경로를 서버에 전달한다.
+- 읽기 전용 `/api/project-context` 응답은 프로젝트 폴더 이름만 제공한다. 전체 경로는 브라우저에 보내지 않는다.
+- Control Center 상단과 브라우저 탭 제목에 프로젝트 이름을 표시한다. 경로를 확인할 수 없으면 표시를 생략한다.
+- `lfw/` 실행기·서버·API·화면 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
+
+### `e6a0910` — `Add draft creation from feature panel` (2026-11-27)
+
+- Feature 상세 패널에 `Draft WI 추가` 버튼을 넣었다. 누르면 기존 Draft 생성 창을 열고, 현재 Feature를 `feature_id`(WI의 소속 Feature ID)에 미리 연결한 채 변경할 수 없도록 설정한다.
+- Draft 생성이 끝나면 Feature 상세와 연결된 WI 목록을 새로 불러오고 해당 패널을 유지한다. 취소된 Feature에서는 추가 버튼을 비활성화한다.
+- `lfw/` Control Center 화면 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
+
+### `4f2d587` — `fix: hide cancelled work items by default` (2026-11-27)
+
+- Feature 상세의 연결된 WI 목록에서 취소된 WI를 기본으로 숨긴다. 취소된 항목이 있으면 스위치형 “취소된 WI도 보기” 토글로 확인할 수 있고, 표시 개수는 취소 항목을 제외한다.
+- 취소 WI 행에 초기 숨김 상태를 적용해 Feature 패널을 처음 열었을 때도 토글 상태와 목록이 일치하도록 수정했다.
+- `lfw/` Control Center 화면 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
+
+## 다음 게시 전 확인
+
+- 위 목록은 기준 커밋 다음부터 현재 `HEAD` `4f2d587`까지의 커밋을 포함한다. 커밋되지 않은 작업 트리 변경은 포함하지 않는다.
+- 버전 가이드 기준으로 새 기능과 사용 방식 변경이 포함되어 있으므로 수정 버전으로 바로 묶을 변경만 있는 것은 아니다. 최종 버전은 다음 배포 범위와 호환성 검증 후 정한다.
+- 현재 `compatible_from`(업데이트 호환성이 검증된 기존 버전 목록)은 비어 있다. 다음 버전에서 `0.1.0` 설치본의 업데이트를 직접 검증하고, 검증을 통과한 뒤 호환 목록을 갱신해야 한다.
