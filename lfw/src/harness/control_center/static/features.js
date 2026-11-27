@@ -95,13 +95,21 @@
       const addWorkItemButton = feature.status === "cancelled"
         ? `<button class="secondary-button feature-add-work-item" type="button" disabled title="취소된 Feature에는 새 Work Item을 연결할 수 없습니다.">Draft WI 추가 불가</button>`
         : `<button class="secondary-button feature-add-work-item" type="button" data-feature-add-work-item data-feature-id="${escape(feature.id)}" data-feature-title="${escape(feature.title)}" aria-label="${escape(feature.title)}에 Draft WI 추가">＋ Draft WI 추가</button>`;
-      const workItems = items.length ? items.map((item) => {
+      const visibleItems = items.filter((item) => item.status !== "cancelled");
+      const cancelledItems = items.filter((item) => item.status === "cancelled");
+      const workItems = visibleItems.map((item) => {
         const label = item.is_draft ? "Draft" : labels[item.status] || item.status;
         return `<button class="feature-wi-row" type="button" data-feature-work-item="${escape(item.id)}" aria-label="${escape(item.title)} WorkItem 상세 보기"><span><strong>${escape(item.title)}</strong><small>${escape(item.id)}</small></span><span class="feature-wi-status is-${escape(item.status)}">${escape(label)}</span></button>`;
-      }).join("") : '<div class="feature-no-wi"><strong>아직 연결된 WI가 없습니다</strong><p>작업 항목을 연결하면 이곳에 목록과 진행 상황이 표시됩니다.</p></div>';
+      }).join("") + cancelledItems.map((item) => `<button class="feature-wi-row is-cancelled" type="button" data-cancelled-work-item data-feature-work-item="${escape(item.id)}" aria-label="${escape(item.title)} WorkItem 상세 보기" hidden><span><strong>${escape(item.title)}</strong><small>${escape(item.id)}</small></span><span class="feature-wi-status">${labels.cancelled}</span></button>`).join("");
+      const emptyWorkItems = items.length
+        ? '<div class="feature-no-wi"><strong>표시할 WI가 없습니다</strong><p>취소된 WI는 기본 목록에서 숨겨져 있습니다.</p></div>'
+        : '<div class="feature-no-wi"><strong>아직 연결된 WI가 없습니다</strong><p>작업 항목을 연결하면 이곳에 목록과 진행 상황이 표시됩니다.</p></div>';
+      const cancelledToggle = cancelledItems.length
+        ? `<label class="feature-cancelled-toggle"><span>취소된 WI도 보기 <small>${cancelledItems.length}</small></span><input type="checkbox" data-show-cancelled-work-items aria-label="취소된 WI도 보기" /><span class="feature-cancelled-switch" aria-hidden="true"></span></label>`
+        : "";
       panel.innerHTML = `<div class="feature-detail-head"><div class="feature-detail-top"><span>${escape(feature.id)}</span><button class="feature-detail-close" type="button" aria-label="Feature 상세 닫기">×</button></div><h2>${escape(feature.title)}</h2><p>${escape(feature.goal)}</p></div>
         <div class="feature-detail-body"><section class="feature-info-card"><h3>Feature 정보</h3><dl class="feature-properties"><dt>상태</dt><dd><select class="feature-status-select" aria-label="Feature 상태 변경" data-feature-id="${escape(feature.id)}" data-current-status="${escape(feature.status)}">${featureStatuses.map((status) => `<option value="${status}"${status === feature.status ? " selected" : ""}>${labels[status]}</option>`).join("")}</select></dd><dt>우선순위</dt><dd>${escape(feature.priority)}</dd></dl><p class="feature-status-error hidden" role="alert"></p></section>
-        <section class="feature-work-items-section"><h3>Work Items <small>${items.length}</small></h3><div class="feature-metric"><strong>${metric}</strong><span>${eligible ? `${done} / ${eligible} WI 완료` : "진행률 계산 전"}</span></div>${bar(feature)}${breakdown}<h4>연결된 목록</h4>${workItems}${addWorkItemButton}</section></div>`;
+        <section class="feature-work-items-section"><h3>Work Items <small>${visibleItems.length}</small></h3><div class="feature-metric"><strong>${metric}</strong><span>${eligible ? `${done} / ${eligible} WI 완료` : "진행률 계산 전"}</span></div>${bar(feature)}${breakdown}<div class="feature-list-header"><h4>연결된 목록</h4>${cancelledToggle}</div>${visibleItems.length ? workItems : emptyWorkItems}${addWorkItemButton}</section></div>`;
       const focusTarget = panel.querySelector(focusSelector);
       (focusTarget?.disabled ? panel.querySelector(".feature-detail-close") : focusTarget)?.focus();
     } catch (error) {
@@ -151,6 +159,13 @@
     document.dispatchEvent(new CustomEvent("feature:open-work-item", { detail: { workItemId } }));
   });
   panel.addEventListener("change", async (event) => {
+    const cancelledToggle = event.target.closest("[data-show-cancelled-work-items]");
+    if (cancelledToggle) {
+      panel.querySelectorAll("[data-cancelled-work-item]").forEach((row) => { row.hidden = !cancelledToggle.checked; });
+      const empty = panel.querySelector(".feature-no-wi");
+      if (empty) empty.hidden = cancelledToggle.checked;
+      return;
+    }
     const select = event.target.closest(".feature-status-select");
     if (!select) return;
     const previous = select.dataset.currentStatus;
