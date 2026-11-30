@@ -1,0 +1,21 @@
+.wi-selection-backdrop { z-index: 250; }
+.wi-selection-modal { width: min(940px, 96vw); max-height: min(760px, 92vh); }
+.wi-selection-controls { padding: 18px 22px; display: grid; gap: 14px; border-bottom: 1px solid var(--line); }
+.wi-selection-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.wi-selection-filter { border: 1px solid var(--line-strong); border-radius: 20px; padding: 7px 13px; background: var(--paper); color: var(--forest); cursor: pointer; }
+.wi-selection-filter.active { background: var(--forest); color: white; }
+.wi-selection-search { width: 100%; padding: 11px 13px; border: 1px solid var(--line-strong); border-radius: 7px; font: inherit; }
+.wi-selection-body { min-height: 280px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 36%); overflow: hidden; }
+.wi-selection-list { overflow-y: auto; padding: 10px; border-right: 1px solid var(--line); }
+.wi-selection-row { width: 100%; display: flex; gap: 12px; align-items: baseline; text-align: left; padding: 12px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; font: inherit; }
+.wi-selection-row span { min-width: 65px; font-size: .75em; color: var(--forest); }
+.wi-selection-row.selected, .wi-selection-row:hover { background: var(--paper); outline: 1px solid var(--line-strong); }
+.wi-selection-detail { overflow-y: auto; padding: 19px; }
+.wi-selection-detail div { margin-bottom: 14px; }
+.wi-selection-detail b { font-size: .75em; color: var(--forest); }
+.wi-selection-detail p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.wi-selection-empty { padding: 24px; color: var(--ink-soft); }
+.wi-selection-error { padding: 10px 22px; color: #a22; }
+.wi-selection-footer { display: flex; align-items: center; gap: 9px; padding: 15px 22px; border-top: 1px solid var(--line); }
+.wi-selection-footer span { margin-right: auto; font-size: .85em; color: var(--ink-soft); }
+@media (max-width: 640px) { .wi-selection-body { grid-template-columns: 1fr; } .wi-selection-detail { display: none; } .wi-selection-footer span { display: none; } }

@@ -18,6 +18,7 @@ from .features_api import create_router as create_features_router
 from .overview_api import create_router as create_overview_router
 from .memory_graph_api import create_router as create_memory_graph_router
 from .runs_api import create_router as create_runs_router
+from .selection_api import SelectionStore, create_router as create_selection_router
 from .work_items_api import create_router
 
 
@@ -65,6 +66,7 @@ def create_app(
     application.include_router(create_router())
     application.include_router(create_overview_router())
     application.include_router(create_runs_router())
+    application.include_router(create_selection_router(SelectionStore()))
     application.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @application.exception_handler(RequestValidationError)

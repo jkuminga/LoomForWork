@@ -1,4 +1,4 @@
-"""Select an explicit WorkItem through an external terminal for ``w/`` prompts."""
+"""Select an explicit WorkItem through the Control Center for ``w/`` prompts."""
 
 from __future__ import annotations
 
@@ -10,6 +10,9 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import timedelta
 from enum import Enum
 from pathlib import Path
@@ -27,6 +30,7 @@ TERMINAL_CLOSE_GRACE_SECONDS = 2.0
 TERMINAL_CLOSE_POLL_SECONDS = 0.05
 SELECTIONS_DIRECTORY_NAME = "selections"
 WORK_PREFIX = "w/"
+CONTROL_CENTER_MARKER = shared_paths.DATA_DIRECTORY / "runtime" / "control-center.json"
 
 
 class HookInputError(ValueError):
@@ -116,6 +120,66 @@ def write_selection_request(
     }
     work_item_picker.atomic_write_json(request_path, payload)
     return request_path
+
+
+def _control_center_url() -> str:
+    """Read the shared server address without an extra health request."""
+
+    try:
+        marker = work_item_picker.read_json_object(CONTROL_CENTER_MARKER)
+        url = marker["base_url"]
+        parsed = urllib.parse.urlsplit(url)
+        if marker.get("schema_version") != 1 or parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or not parsed.port or parsed.path or parsed.query or parsed.fragment:
+            raise ValueError("invalid server address")
+        return url
+    except (OSError, KeyError, ValueError, work_item_picker.SelectionFileError) as error:
+        raise HookInputError("웹 콘솔을 실행한 뒤 같은 w/ 요청을 다시 보내세요.") from error
+
+
+def _selection_http(base_url: str, method: str, path: str, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(
+        base_url + path, data=data, method=method,
+        headers={"Content-Type": "application/json"} if data is not None else {},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=2) as response:
+            result = json.load(response)
+        if not isinstance(result, dict):
+            raise ValueError("invalid server response")
+        return result
+    except (OSError, ValueError, urllib.error.HTTPError) as error:
+        raise HookInputError("웹 콘솔 선택 요청에 실패했습니다. 웹 콘솔을 확인한 뒤 같은 w/ 요청을 다시 보내세요.") from error
+
+
+def wait_for_web_selection(request_path: Path, *, database_path: str | Path) -> dict[str, Any] | None:
+    """Register one snapshot and poll for its selected or cancelled result."""
+
+    base_url = _control_center_url()
+    selection = work_item_picker.read_json_object(request_path)
+    request_id = selection["request_id"]
+    database_identity = str(Path(database_path).resolve())
+    registered = _selection_http(base_url, "POST", "/api/selections", {
+        "state_database": database_identity,
+        "selection": selection,
+    })
+    if registered.get("request_id") != request_id or registered.get("state_database") != database_identity:
+        raise HookInputError("웹 콘솔의 상태 DB가 일치하지 않습니다. 웹 콘솔을 확인한 뒤 w/ 요청을 다시 보내세요.")
+    path = "/api/selections/" + urllib.parse.quote(request_id, safe="")
+    expires_at = work_item_picker.parse_timestamp(selection["expires_at"], "expires_at")
+    deadline = time.monotonic() + max(0, (expires_at - work_item_picker.utc_now()).total_seconds())
+    try:
+        while time.monotonic() < deadline:
+            response = _selection_http(base_url, "GET", path + "/result")
+            if response.get("result") is not None:
+                return response["result"]
+            time.sleep(0.25)
+        return None
+    finally:
+        try:
+            _selection_http(base_url, "DELETE", path)
+        except HookInputError:
+            pass
 
 
 def launch_terminal_picker(request_path: Path) -> None:
@@ -502,21 +566,12 @@ def dispatch_user_prompt_submit(
             )
         )
     try:
-        launch_terminal_picker(request_path)
-        result = wait_for_selection_result(request_path)
+        result = wait_for_web_selection(request_path, database_path=database_path)
         if result is None:
             return _hook_output(
                 _selection_packet(
                     "timed_out",
-                    recovery=recovery.as_packet() if recovery else None,
-                    request=request_text,
-                )
-            )
-        if result is PickerWaitStatus.TERMINAL_CLOSED:
-            return _hook_output(
-                _selection_packet(
-                    "terminal_closed",
-                    message="선택 창이 닫혀 대기를 끝냈습니다. 다시 선택하려면 같은 w/ 요청을 보내세요.",
+                    message="웹 콘솔 탭을 열고 같은 w/ 요청을 다시 보내세요.",
                     recovery=recovery.as_packet() if recovery else None,
                     request=request_text,
                 )
@@ -532,15 +587,13 @@ def dispatch_user_prompt_submit(
             _selection_packet(
                 "error",
                 reason=type(error).__name__,
+                message=str(error) if isinstance(error, HookInputError) else "WI 선택에 실패했습니다. 웹 콘솔을 확인한 뒤 같은 w/ 요청을 다시 보내세요.",
                 recovery=recovery.as_packet() if recovery else None,
                 request=request_text,
             )
         )
     finally:
-        try:
-            close_terminal_picker(request_path)
-        finally:
-            cleanup_selection_files(request_path)
+        cleanup_selection_files(request_path)
 
 
 def main() -> int:

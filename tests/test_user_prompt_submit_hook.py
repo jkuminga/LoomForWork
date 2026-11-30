@@ -43,6 +43,14 @@ class UserPromptSubmitHookTests(unittest.TestCase):
         self.assertEqual(user_prompt_submit.strip_work_prefix("W/ 로그인 구현"), "로그인 구현")
         self.assertIsNone(user_prompt_submit.strip_work_prefix("work/ 로그인 구현"))
 
+    def test_missing_control_center_marker_reports_retry(self) -> None:
+        self.create_ready_work_item()
+        with patch.object(user_prompt_submit, "CONTROL_CENTER_MARKER", self.root / "missing.json"):
+            output = user_prompt_submit.dispatch_user_prompt_submit(self.event(), database_path=self.database_path)
+        packet = json.loads(output["hookSpecificOutput"]["additionalContext"].split("\n", 1)[1].rsplit("\n", 1)[0])
+        self.assertEqual(packet["selection_status"], "error")
+        self.assertIn("웹 콘솔", packet["message"])
+
     def test_work_prompt_passes_the_selected_work_item_only(self) -> None:
         work_item = self.create_ready_work_item()
         second_work_item = self.create_ready_work_item("비밀번호 재설정")
@@ -63,7 +71,7 @@ class UserPromptSubmitHookTests(unittest.TestCase):
                 "status": "selected", "work_item_id": work_item["id"],
             })
 
-        with patch.object(user_prompt_submit, "launch_terminal_picker", side_effect=write_selected_result):
+        with patch.object(user_prompt_submit, "wait_for_web_selection", side_effect=lambda path, **_: (write_selected_result(path), work_item_picker.read_json_object(work_item_picker.result_path_for(path)))[1]):
             output = user_prompt_submit.dispatch_user_prompt_submit(self.event(), database_path=self.database_path)
 
         context = output["hookSpecificOutput"]["additionalContext"]
@@ -126,7 +134,7 @@ class UserPromptSubmitHookTests(unittest.TestCase):
             )
 
         with (
-            patch.object(user_prompt_submit, "launch_terminal_picker", side_effect=write_selected_result),
+            patch.object(user_prompt_submit, "wait_for_web_selection", side_effect=lambda path, **_: (write_selected_result(path), work_item_picker.read_json_object(work_item_picker.result_path_for(path)))[1]),
             patch.dict("os.environ", {"HARNESS_BINDINGS_DIRECTORY": str(bindings_directory)}),
         ):
             output = user_prompt_submit.dispatch_user_prompt_submit(
@@ -176,7 +184,7 @@ class UserPromptSubmitHookTests(unittest.TestCase):
             )
 
         with (
-            patch.object(user_prompt_submit, "launch_terminal_picker", side_effect=write_cancelled_result),
+            patch.object(user_prompt_submit, "wait_for_web_selection", side_effect=lambda path, **_: (write_cancelled_result(path), work_item_picker.read_json_object(work_item_picker.result_path_for(path)))[1]),
             patch.dict("os.environ", {"HARNESS_BINDINGS_DIRECTORY": str(bindings_directory)}),
         ):
             output = user_prompt_submit.dispatch_user_prompt_submit(
@@ -196,7 +204,7 @@ class UserPromptSubmitHookTests(unittest.TestCase):
             "running",
         )
 
-    def test_selected_picker_result_is_closed_by_the_hook_after_it_is_read(self) -> None:
+    def test_selected_web_result_is_validated_by_the_hook(self) -> None:
         work_item = self.create_ready_work_item()
 
         def selected_result(request_path: Path) -> dict[str, object]:
@@ -211,16 +219,11 @@ class UserPromptSubmitHookTests(unittest.TestCase):
                 "work_item_id": work_item["id"],
             }
 
-        with (
-            patch.object(user_prompt_submit, "launch_terminal_picker"),
-            patch.object(user_prompt_submit, "wait_for_selection_result", side_effect=selected_result),
-            patch.object(user_prompt_submit, "close_terminal_picker", create=True) as close_picker,
-        ):
-            user_prompt_submit.dispatch_user_prompt_submit(
+        with patch.object(user_prompt_submit, "wait_for_web_selection", side_effect=lambda path, **_: selected_result(path)):
+            output = user_prompt_submit.dispatch_user_prompt_submit(
                 self.event(), database_path=self.database_path
             )
-
-        close_picker.assert_called_once()
+        self.assertIn('"selection_status":"selected"', output["hookSpecificOutput"]["additionalContext"])
 
     def test_work_prompt_includes_a_draft_and_marks_it_in_the_context_packet(self) -> None:
         draft = state_store.create_draft_work_item(
@@ -242,7 +245,7 @@ class UserPromptSubmitHookTests(unittest.TestCase):
                 "status": "selected", "work_item_id": draft["id"],
             })
 
-        with patch.object(user_prompt_submit, "launch_terminal_picker", side_effect=write_selected_result):
+        with patch.object(user_prompt_submit, "wait_for_web_selection", side_effect=lambda path, **_: (write_selected_result(path), work_item_picker.read_json_object(work_item_picker.result_path_for(path)))[1]):
             output = user_prompt_submit.dispatch_user_prompt_submit(self.event(), database_path=self.database_path)
 
         context = output["hookSpecificOutput"]["additionalContext"]
@@ -610,17 +613,9 @@ class UserPromptSubmitHookTests(unittest.TestCase):
 
         self.assertIs(result, user_prompt_submit.PickerWaitStatus.TERMINAL_CLOSED)
 
-    def test_manual_picker_close_reports_recoverable_status_and_cleans_up(self) -> None:
+    def test_web_timeout_reports_retry_and_cleans_up(self) -> None:
         self.create_ready_work_item()
-        with (
-            patch.object(user_prompt_submit, "launch_terminal_picker") as launch,
-            patch.object(
-                user_prompt_submit,
-                "wait_for_selection_result",
-                return_value=user_prompt_submit.PickerWaitStatus.TERMINAL_CLOSED,
-            ),
-            patch.object(user_prompt_submit, "close_terminal_picker") as close,
-        ):
+        with patch.object(user_prompt_submit, "wait_for_web_selection", return_value=None) as wait:
             output = user_prompt_submit.dispatch_user_prompt_submit(
                 self.event(), database_path=self.database_path
             )
@@ -628,12 +623,10 @@ class UserPromptSubmitHookTests(unittest.TestCase):
         packet = json.loads(
             output["hookSpecificOutput"]["additionalContext"].split("\n", 1)[1].rsplit("\n", 1)[0]
         )
-        self.assertEqual(packet["selection_status"], "terminal_closed")
-        self.assertIn("다시 선택", packet["message"])
-        request_path = launch.call_args.args[0]
-        close.assert_called_once_with(request_path)
+        self.assertEqual(packet["selection_status"], "timed_out")
+        self.assertIn("웹 콘솔", packet["message"])
+        request_path = wait.call_args.args[0]
         self.assertFalse(request_path.exists())
-        self.assertFalse(work_item_picker.terminal_shell_process_id_path_for(request_path).exists())
 
     def test_hook_gracefully_quits_only_the_recorded_picker_terminal_instance(self) -> None:
         request_path = self.root / "selections" / "selection.request.json"

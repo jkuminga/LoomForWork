@@ -6,11 +6,13 @@ import argparse
 import errno
 import os
 import socket
+import json
 from pathlib import Path
 
 import uvicorn
 
 from .app import create_app
+from .. import shared_paths
 
 
 HOST = "127.0.0.1"
@@ -50,10 +52,27 @@ def main() -> None:
         print(f"Port {args.port} is in use; using port {actual_port}.", flush=True)
     try:
         app = create_app(project_root=args.project_root)
+        marker = shared_paths.DATA_DIRECTORY / "runtime" / "control-center.json"
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker_payload = {
+            "schema_version": 1,
+            "base_url": f"http://{HOST}:{actual_port}",
+            "pid": os.getpid(),
+            "state_database": str(app.state.database_path.resolve()),
+        }
+        temporary = marker.with_name(f".{marker.name}.{os.getpid()}.tmp")
+        temporary.write_text(json.dumps(marker_payload) + "\n", encoding="utf-8")
+        os.replace(temporary, marker)
         print(f"Harness Control Center: http://{HOST}:{actual_port}", flush=True)
         config = uvicorn.Config(app, host=HOST, port=actual_port)
         uvicorn.Server(config).run(sockets=[listener])
     finally:
+        if "marker" in locals():
+            try:
+                if json.loads(marker.read_text(encoding="utf-8")).get("pid") == os.getpid():
+                    marker.unlink()
+            except (OSError, ValueError):
+                pass
         listener.close()
 
 
