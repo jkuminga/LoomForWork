@@ -4,4 +4,5 @@
 /lfw/runtime/selections/
 /lfw/**/__pycache__/
 /lfw/**/*.py[cod]
+/loomforwork-install.log
 # lfw:end

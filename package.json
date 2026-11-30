@@ -49,5 +49,9 @@
     "test:python": "PYTHONPATH=lfw uv run --project lfw --locked python -m unittest discover -s tests -q",
     "test:memory": "bun test tests/memory",
     "typecheck:memory": "lfw/vendor/memory-graph/ts/node_modules/.bin/tsc --noEmit -p tsconfig.memory.json"
+  },
+  "dependencies": {
+    "@rainbowatcher/toml-edit-js": "0.6.5",
+    "jsonc-parser": "3.3.1"
   }
 }
