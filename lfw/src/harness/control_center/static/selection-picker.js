@@ -28,7 +28,7 @@
     for (const [status, label] of [["ready", "Ready"], ["backlog", "Backlog"], ["draft", "Draft"]]) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `wi-selection-filter${enabled.has(status) ? " active" : ""}`;
+      button.className = `wi-selection-filter wi-selection-${status}${enabled.has(status) ? " active" : ""}`;
       button.textContent = `${label} · ${active.work_items.filter(item => statusOf(item) === status).length}`;
       button.setAttribute("aria-pressed", String(enabled.has(status)));
       button.addEventListener("click", () => { enabled.has(status) ? enabled.delete(status) : enabled.add(status); render(); });
@@ -46,9 +46,11 @@
       const button = document.createElement("button");
       button.type = "button"; button.className = `wi-selection-row${item.id === selectedId ? " selected" : ""}`;
       button.setAttribute("role", "option"); button.setAttribute("aria-selected", String(item.id === selectedId));
-      const status = document.createElement("span"); status.textContent = statusOf(item).toUpperCase();
+      const status = document.createElement("span"); status.className = `wi-selection-status wi-selection-${statusOf(item)}`; status.textContent = statusOf(item).toUpperCase();
+      const priority = document.createElement("span"); priority.className = "wi-selection-priority"; priority.textContent = item.priority.toUpperCase();
       const title = document.createElement("strong"); title.textContent = item.title;
-      button.append(status, title);
+      button.title = item.title;
+      button.append(status, priority, title);
       button.addEventListener("click", () => { selectedId = item.id; render(); });
       button.addEventListener("dblclick", () => submit("selected"));
       list.append(button);
@@ -56,9 +58,22 @@
     const item = visible.find(row => row.id === selectedId);
     detail.replaceChildren();
     if (item) {
-      for (const [label, value] of [["WI", item.id], ["상태", statusOf(item)], ["우선순위", item.priority], ["종류", item.kind], ["목표", item.goal], ["다음 행동", item.next_action || "없음"]]) {
-        const row = document.createElement("div"); const heading = document.createElement("b"); const content = document.createElement("p");
-        heading.textContent = label; content.textContent = value; row.append(heading, content); detail.append(row);
+      const make = (tag, className, value) => { const node = document.createElement(tag); node.className = className; node.textContent = value; return node; };
+      const heading = make("div", "wi-selection-detail-heading", "");
+      const identity = make("div", "wi-selection-identity", "");
+      identity.append(make("span", `wi-selection-status wi-selection-${statusOf(item)}`, statusOf(item).toUpperCase()), make("span", "wi-selection-id", item.id));
+      heading.append(make("span", "wi-selection-kicker", "선택한 작업"), make("h3", "", "상세 정보"), identity);
+      const meta = make("div", "wi-selection-meta", "");
+      for (const [label, value] of [["우선순위", item.priority], ["종류", item.kind]]) {
+        const pair = make("span", "wi-selection-meta-pair", "");
+        pair.append(make("small", "", label), make("b", "", value.toUpperCase()));
+        meta.append(pair);
+      }
+      detail.append(heading, meta);
+      for (const [label, value] of [["목표", item.goal], ["다음 행동", item.next_action || "없음"]]) {
+        const section = make("section", "wi-selection-detail-section", "");
+        section.append(make("span", "wi-selection-detail-label", label), make("p", "", value));
+        detail.append(section);
       }
     }
     root.querySelector(".wi-selection-confirm").disabled = !selectedId || sending;
