@@ -3,13 +3,14 @@
   const root = document.createElement("div");
   root.className = "modal-backdrop hidden wi-selection-backdrop";
   root.innerHTML = `<section class="modal wi-selection-modal" role="dialog" aria-modal="true" aria-labelledby="wi-selection-title">
-    <header class="modal-header"><div><p class="eyebrow">WORK ITEM SELECTION</p><h2 id="wi-selection-title">작업할 WI 선택</h2></div><button class="icon-button" id="wi-selection-close" aria-label="선택 취소" type="button">×</button></header>
+    <header class="modal-header"><div><p class="eyebrow">WORK ITEM SELECTION</p><h2 id="wi-selection-title">작업할 WI 선택</h2><p class="wi-selection-session hidden"></p></div><button class="icon-button" id="wi-selection-close" aria-label="선택 취소" type="button">×</button></header>
     <div class="wi-selection-controls"><div class="wi-selection-filters" role="group" aria-label="WI 상태 필터"></div><input class="wi-selection-search" type="search" placeholder="제목, 목표, ID 검색" aria-label="WI 검색" /></div>
     <div class="wi-selection-body"><div class="wi-selection-list" role="listbox" aria-label="선택 가능한 WI"></div><aside class="wi-selection-detail" aria-live="polite"></aside></div>
     <div class="wi-selection-error hidden" role="alert"></div>
     <footer class="wi-selection-footer"><span>↑↓ 이동 · Enter 선택 · Esc 취소</span><button class="secondary-button wi-selection-cancel" type="button">취소</button><button class="primary-button wi-selection-confirm" type="button">선택</button></footer>
   </section>`;
   document.body.append(root);
+  const sessionLabel = root.querySelector(".wi-selection-session");
   const list = root.querySelector(".wi-selection-list");
   const detail = root.querySelector(".wi-selection-detail");
   const search = root.querySelector(".wi-selection-search");
@@ -80,15 +81,16 @@
   }
   async function submit(status) {
     if (!active || sending || (status === "selected" && !selectedId)) return;
+    const request = active;
     sending = true; error.classList.add("hidden");
     try {
       const response = await fetch("/api/selections/choice", {
         method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({request_id: active.request_id, status, work_item_id: status === "selected" ? selectedId : null}),
+        body: JSON.stringify({request_id: request.request_id, status, work_item_id: status === "selected" ? selectedId : null}),
       });
       if (!response.ok) throw new Error(`선택 처리에 실패했습니다 (${response.status}). 다시 시도하세요.`);
-      close();
-    } catch (failure) { error.textContent = failure.message; error.classList.remove("hidden"); }
+      if (active === request) close();
+    } catch (failure) { if (active === request) { error.textContent = failure.message; error.classList.remove("hidden"); } }
     finally { sending = false; render(); }
   }
   function close() { active = null; selectedId = null; root.classList.add("hidden"); }
@@ -100,6 +102,8 @@
       if (active && !requests.some(request => request.request_id === active.request_id)) close();
       if (!active && requests.length) {
         active = requests[0]; enabled.clear(); enabled.add("ready"); search.value = "";
+        sessionLabel.textContent = active.session_label ? `요청 세션 · ${active.session_label}` : "";
+        sessionLabel.classList.toggle("hidden", !active.session_label);
         root.classList.remove("hidden"); render(); search.focus();
       }
     } catch (_) { /* The server may be restarting. */ }

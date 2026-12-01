@@ -56,3 +56,11 @@
 | Control Center | 로컬 FastAPI 서버와 브라우저 UI | `control_center/app.py`, `server.py`, `static/app.js` |
 
 관련 선행 조사: WI-6d507ac05850의 MEMO-4c4ef9a48453. 해당 메모의 Terminal PID 확인→셸 시작 지연은 1.813~3.286초였으나, 웹 방식의 실제 첫 화면 시간은 아직 측정되지 않았다.
+
+## 후속 조사: 요청 세션 제목 표시 (WI-86dcdd5bac01)
+
+- 모달에서 가장 유용한 요청 세션 정보는 **Codex 세션 이름**이다. 사용자가 보여준 Orca 탭 제목 `WI 문제 해결 및 선택기 UI 개선`처럼, 작업을 시작한 터미널의 이름과 대조해 어느 세션의 선택 요청인지 알 수 있어야 한다. 로컬 Codex 상태 DB `~/.codex/state_5.sqlite`의 `threads.name`에 이 짧은 세션 이름이 저장된다. `threads.title`은 첫 요청 문장에 가깝고, `thread_sections.name`은 `Pinned` 같은 그룹 이름이라 표시 목적에 맞지 않는다. 조사 시 이 프로젝트의 세션 61개 중 `threads.name`이 비어 있는 항목이 27개였으므로 대체 표시가 필요하다.
+- `UserPromptSubmit` 이벤트에는 `session_id`·`turn_id`·`prompt`가 있지만 세션 제목은 없다. `write_selection_request()`는 해당 ID와 WI 스냅샷을 요청 JSON으로 만들고, `selection_api.py`의 `GET /api/selections`는 현재 `request_id`·만료 시각·WI 목록만 브라우저에 전달한다. 결과 라우팅은 서버가 등록된 원래 요청에서 세션·턴 ID를 가져오고, 훅이 다시 검증한다.
+- 구현 시 훅에서 `session_id`와 일치하는 `threads.id`의 `name`을 읽어 선택 요청에 선택적 `session_label`을 넣고, 서버는 이를 검증·길이 제한 후 대기 요청 응답에만 노출하는 방향이 적합하다. 모달 제목 근처에 표시하고, 요청이 바뀔 때 `active.request_id`와 함께 새 레이블을 반영한다. 제목을 얻지 못하면 `요청 세션 · <session_id의 짧은 부분>`처럼 구분 가능한 대체값을 사용한다. 전체 세션 ID나 첫 요청 본문은 브라우저에 노출하지 않는다.
+- `state_5.sqlite`와 `threads.name`은 Codex의 내부 저장 형식이다. 경로·스키마·제목 생성 시점이 달라질 수 있으므로 조회 오류나 빈 제목은 선택 흐름을 막지 않고 대체 표시로 처리해야 한다. 구현 전 현재 Codex 버전에서 훅의 `session_id`가 `threads.id`와 일치하는지 실제 요청으로 확인한다.
+- 검증: 두 세션에서 동시에 선택 요청을 등록해 각 제목을 순서대로 표시하고, 첫 요청을 선택·두 번째를 취소한 뒤 두 훅에 각자의 `request_id`·`session_id`·`turn_id`에 맞는 결과만 돌아가는지 확인한다. 제목 공백·DB 부재·지연 갱신도 대체 표시로 확인한다.

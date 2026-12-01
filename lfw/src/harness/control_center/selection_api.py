@@ -52,6 +52,15 @@ def _check_browser_origin(request: Request) -> None:
         raise HTTPException(403, "same origin required")
 
 
+def _session_label(selection: dict[str, Any]) -> str:
+    label = selection.get("session_label")
+    if isinstance(label, str) and (label := " ".join(label.split())):
+        return label[:120]
+    session_id = selection["session_id"]
+    suffix = session_id[-8:] if len(session_id) > 8 else selection["request_id"][:8]
+    return f"세션 {suffix}"
+
+
 def create_router(store: SelectionStore) -> APIRouter:
     router = APIRouter(prefix="/api/selections")
 
@@ -86,7 +95,8 @@ def create_router(store: SelectionStore) -> APIRouter:
         with store.lock:
             store.prune()
             return {"requests": [
-                {"request_id": key, "expires_at": value["expires_at"], "work_items": value["work_items"]}
+                {"request_id": key, "expires_at": value["expires_at"], "work_items": value["work_items"],
+                 "session_label": _session_label(value)}
                 for key, value in store.requests.items() if key not in store.results
             ]}
 

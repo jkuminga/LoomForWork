@@ -5,6 +5,8 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import sqlite3
+from contextlib import closing
 import shlex
 import signal
 import subprocess
@@ -86,10 +88,23 @@ def _hook_output(packet: Mapping[str, Any] | None = None) -> dict[str, Any]:
     return output
 
 
+def _codex_session_name(session_id: str) -> str | None:
+    """Read the session name once without waiting for a SQLite lock."""
+    root = Path(os.environ.get("CODEX_SQLITE_HOME") or os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        database_uri = (root / "state_5.sqlite").absolute().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(database_uri, uri=True, timeout=0)) as database:
+            row = database.execute("SELECT name FROM threads WHERE id = ?", (session_id,)).fetchone()
+    except (OSError, sqlite3.Error):
+        return None
+    return row[0] if row and isinstance(row[0], str) else None
+
+
 def write_selection_request(
     *, request_id: str, session_id: str, turn_id: str,
     work_items: list[Mapping[str, Any]], selections_directory: Path,
     timeout_seconds: int = SELECTION_TIMEOUT_SECONDS,
+    session_label: str | None = None,
 ) -> Path:
     """Atomically create one picker request with all selectable WorkItems."""
 
@@ -99,6 +114,7 @@ def write_selection_request(
         "schema_version": work_item_picker.SCHEMA_VERSION,
         "request_id": request_id,
         "session_id": session_id,
+        "session_label": session_label,
         "turn_id": turn_id,
         "created_at": work_item_picker.format_timestamp(created_at),
         "expires_at": work_item_picker.format_timestamp(
@@ -553,6 +569,7 @@ def dispatch_user_prompt_submit(
         cleanup_expired_selection_files(selections_directory)
         request_path = write_selection_request(
             request_id=str(uuid4()), session_id=session_id, turn_id=turn_id,
+            session_label=_codex_session_name(session_id),
             work_items=state_store.list_selectable_work_items(database_path=database_path),
             selections_directory=selections_directory,
         )

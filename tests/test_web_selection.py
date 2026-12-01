@@ -46,6 +46,26 @@ class WebSelectionTests(unittest.TestCase):
         self.assertEqual(self.client.delete("/api/selections/request-one").status_code, 200)
         self.assertEqual(self.client.get("/api/selections/request-one/result").status_code, 404)
 
+    def test_pending_requests_keep_their_session_labels_and_results(self):
+        self.selection["session_label"] = " WI 선택기  개선 "
+        self.assertEqual(self.register().status_code, 200)
+        self.selection.update(request_id="request-two", session_id="session-12345678", turn_id="turn-two", session_label=" ")
+        self.assertEqual(self.register().status_code, 200)
+
+        pending = self.client.get("/api/selections").json()["requests"]
+        self.assertEqual([item["session_label"] for item in pending], ["WI 선택기 개선", "세션 12345678"])
+        self.assertTrue(all("session_id" not in item for item in pending))
+        selected = self.client.post("/api/selections/choice", json={
+            "request_id": "request-one", "status": "selected", "work_item_id": "WI-one",
+        }).json()
+        self.assertEqual((selected["session_id"], selected["turn_id"]), ("session-one", "turn-one"))
+        self.assertIsNone(self.client.get("/api/selections/request-two/result").json()["result"])
+        self.assertEqual(self.client.get("/api/selections").json()["requests"], pending[1:])
+        cancelled = self.client.post("/api/selections/choice", json={
+            "request_id": "request-two", "status": "cancelled",
+        }).json()
+        self.assertEqual((cancelled["session_id"], cancelled["turn_id"]), ("session-12345678", "turn-two"))
+
     def test_wrong_database_is_rejected_before_registration(self):
         self.assertEqual(self.register(Path(self.temp.name) / "other.db").status_code, 409)
         self.assertEqual(self.client.get("/api/selections").json()["requests"], [])
