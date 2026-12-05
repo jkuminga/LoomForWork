@@ -2,12 +2,12 @@
 
 ## 목적과 결정
 
-`w/` 요청에서 새 Terminal.app과 `fzf`를 여는 대신, 이미 실행 중인 로컬 Control Center의 브라우저 탭에 WI 선택 모달을 띄운다. **우선순위는 상태별 WI 목록 출력과 전환 사용성**이다. 속도 개선은 구현 후 측정할 가설이다. 사용자는 마스터 워크트리에서 웹 콘솔 서버와 브라우저 탭 하나를 계속 열어 두고, 다른 병렬 워크트리도 그 서버를 사용한다. 훅은 브라우저 탭의 존재나 활성 상태를 확인하지 않는다.
+`w/` 요청은 실행 중인 로컬 Control Center의 브라우저 탭에 WI 선택 모달을 띄운다. **우선순위는 상태별 WI 목록 출력과 전환 사용성**이다. 속도 개선은 구현 후 측정할 가설이다. 사용자는 마스터 워크트리에서 웹 콘솔 서버와 브라우저 탭 하나를 계속 열어 두고, 다른 병렬 워크트리도 그 서버를 사용한다. 훅은 브라우저 탭의 존재나 활성 상태를 확인하지 않는다.
 
 ## 현재 동작과 재사용할 계약
 
 - `UserPromptSubmit` 훅은 복구와 정리를 마친 뒤 `list_selectable_work_items()`로 선택 가능한 WI를 조회하고 `write_selection_request()`로 요청 JSON을 만든다. 요청에는 `request_id`, `session_id`, `turn_id`, `expires_at`, WI 스냅샷이 있다.
-- 현재 `fzf`는 Ready만 기본 표시하고 Ctrl+R/O/T로 Ready/Backlog/Draft를 각각 켜고 끈다. `Draft`는 별도 DB 상태가 아니라 `is_draft=true`인 Backlog WI다.
+- 웹 선택기는 Ready만 기본 표시하고 Ready·Backlog·Draft 필터를 각각 켜고 끈다. `Draft`는 별도 DB 상태가 아니라 `is_draft=true`인 Backlog WI다.
 - `validate_selection_result()`는 결과의 요청·세션·턴 식별자, 만료 시각, 허용 WI ID를 검사한다. 성공하면 `<work-selection-context>`의 `selection_status=selected`와 `work_item_id`를 Codex에 전달한다. 이 후속 `work-start` 절차는 유지한다.
 - 현재 Control Center는 `127.0.0.1` FastAPI 서버다. 기본 포트 8765가 점유되면 임의 포트를 사용한다. 따라서 고정 포트 가정은 사용할 수 없다.
 
@@ -51,7 +51,7 @@
 | UPS | `w/` 입력에 반응하는 요청 시작 훅 | `hooks/user_prompt_submit.py` |
 | `request_id` | 한 번의 선택 요청을 구분하는 값 | `write_selection_request()` |
 | `session_id`, `turn_id` | 선택 결과를 원래 Codex 세션과 입력에 묶는 값 | `validate_selection_result()` |
-| `is_draft` | Backlog WI 중 구체화 전 Draft를 표시하는 값 | `work_item_picker.filter_rows()` |
+| `is_draft` | Backlog WI 중 구체화 전 Draft를 표시하는 값 | `static/selection-picker.js`의 `statusOf()` |
 | `work_item_id` | 최종 선택된 WI의 ID | `validate_selection_result()` |
 | Control Center | 로컬 FastAPI 서버와 브라우저 UI | `control_center/app.py`, `server.py`, `static/app.js` |
 

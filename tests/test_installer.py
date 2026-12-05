@@ -14,7 +14,7 @@ CLI = Path(__file__).resolve().parents[1] / "installer" / "cli.ts"
 SOURCE = CLI.parent.parent
 
 
-@unittest.skipUnless(shutil.which("bun") and shutil.which("uv") and shutil.which("fzf"), "installer prerequisites")
+@unittest.skipUnless(shutil.which("bun") and shutil.which("uv"), "installer prerequisites")
 class InstallerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

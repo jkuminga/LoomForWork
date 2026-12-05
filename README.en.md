@@ -36,7 +36,6 @@ Use LoomForWork to keep your tasks and work history in one place and make the ne
 - uv
 - Git
 - Python >= 3.10
-- fzf: Used to select the WorkItem to work on.
 
 The installer may refuse to proceed if a prerequisite is missing.
 
@@ -153,7 +152,7 @@ To work on a registered WI, put `w/` at the start of your request to Codex:
 w/ Implement the login screen
 ```
 
-A WI picker opens in the terminal. Select the WI most relevant to your request. Codex reads its goal, acceptance criteria, memos, and previous Runs before starting work. If you select a Draft WI, Codex first uses its description and goal to define the execution plan and acceptance criteria.
+Start the local web console server and open its browser tab before sending the request. The WI picker appears in that tab. Select the WI most relevant to your request. Codex reads its goal, acceptance criteria, memos, and previous Runs before starting work. If you select a Draft WI, Codex first uses its description and goal to define the execution plan and acceptance criteria.
 
 Starting work creates a Run that records the progress and outcome of this execution. Working on the same WI again creates another Run, so you can review how the work progressed over time.
 

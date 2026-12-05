@@ -393,19 +393,18 @@ class ReviewPlanTests(unittest.TestCase):
         runtime_binding.save_binding(session_id="session", turn_id="old", work_item_id=self.item["id"], run_id=self.run, bindings_directory=bindings)
         path = self.db.parent / "review-plans" / f"{self.run}.json"
 
-        def picker(request_path):
+        def picker(request_path, *, database_path):
             self.assertFalse(path.exists())
             self.assertEqual(store.get_run(self.run, database_path=self.db)["status"], "interrupted")
             request = work_item_picker.read_json_object(request_path)
-            work_item_picker.atomic_write_json(work_item_picker.result_path_for(request_path), {
+            return {
                 "schema_version": 1, "request_id": request["request_id"], "session_id": "session", "turn_id": "new",
                 "created_at": work_item_picker.format_timestamp(work_item_picker.utc_now()),
                 "status": "selected", "work_item_id": self.item["id"],
-            })
+            }
 
         with patch.dict(os.environ, {"HARNESS_BINDINGS_DIRECTORY": str(bindings)}), \
-             patch.object(user_prompt_submit, "launch_terminal_picker", side_effect=picker), \
-             patch.object(user_prompt_submit, "close_terminal_picker"):
+             patch.object(user_prompt_submit, "wait_for_web_selection", side_effect=picker):
             result = user_prompt_submit.dispatch_user_prompt_submit({"prompt": "w/ continue", "session_id": "session", "turn_id": "new"}, database_path=self.db)
         self.assertIn('"selection_status":"selected"', result["hookSpecificOutput"]["additionalContext"])
 

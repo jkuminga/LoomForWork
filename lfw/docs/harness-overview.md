@@ -18,7 +18,7 @@ Artifact는 Run의 검증 가능한 작업 결과 기록이고, Evidence는 그 
 
 ## 요청부터 종료까지
 
-1. 일반 요청은 WI 선택기를 열지 않는다. `w/` 요청에서는 UserPromptSubmit Hook(UPS)이 현재 세션의 이전 실행을 정리하고 fzf 선택기를 연다. 기본 목록은 `ready` WI이며, `Ctrl+R`·`Ctrl+O`·`Ctrl+T`로 각각 ready·일반 backlog·Draft 표시를 켜고 끌 수 있다.
+1. 일반 요청은 WI 선택기를 열지 않는다. `w/` 요청에서는 UserPromptSubmit Hook(UPS)이 현재 세션의 이전 실행을 정리하고 로컬 웹 콘솔에 선택 요청을 등록한다. 열려 있는 브라우저 탭에 Ready WI가 기본 표시되며, Ready·일반 Backlog·Draft 필터를 각각 켜고 끌 수 있다.
 2. `$work-start`는 선택한 Draft를 실행 가능한 WI로 구체화한다. 일반 backlog(`status=backlog`, `is_draft=0`)를 골랐다면 이번 요청과 목표·AC(완료 조건)를 대조해 필요한 부분만 보강하고, 맞는 `next_action`(다음 행동)을 정해 `ready`로 바꾼다. 같은 WI의 과거 미검토 도구 기록이 있으면 새 Run 전에 복구한다. `start_work()`가 Run을 시작하면 세션 Binding을 만들고 관련 기억을 회상한다.
 3. 활성 Run에서 일반 도구를 사용하면 PostToolUse Hook이 `run_tool_events`(도구 실행별 압축 기록)에 저장한다. 개별 도구 사용 직후 Artifact 등록 여부를 판단하지 않는다. 재사용할 지식은 작업 중 `create_memory_candidate()`로 후보를 남긴다.
 4. `$work-finish`는 Postflight(종료 전 상태 조회)와 도구 기록·작업 맥락을 검토한다. Run별 Review Plan JSON에 Artifact·Evidence 등록 판단을 고정하고 적용한다. 기억 후보는 `$memory-finalize`로 검토하되, pending 후보만으로 Run 종료를 막지는 않는다.

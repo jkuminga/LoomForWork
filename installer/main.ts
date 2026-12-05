@@ -89,7 +89,7 @@ function userFiles(root: string): string[] {
 function checkPrerequisites(): void {
   recordStage("Check prerequisites");
   if (process.platform !== "darwin") fail("첫 배포는 macOS만 지원합니다.", "UNSUPPORTED_PLATFORM");
-  for (const command of ["git", "bun", "uv", "fzf", "python3"]) {
+  for (const command of ["git", "bun", "uv", "python3"]) {
     const result = spawnSync("which", [command], { encoding: "utf8" });
     recordCommand("which", [command], projectRoot, result);
     if (result.status !== 0) fail(`${command} 명령이 필요합니다.`, "MISSING_COMMAND", { command });
