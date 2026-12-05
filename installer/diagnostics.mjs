@@ -53,7 +53,12 @@ function messageFor(error) {
     case "INCOMPATIBLE_VERSION": return { cause: "This installed Harness version is not approved for a direct update.", resolution: null };
     case "MANAGED_FILE_CHANGED": return { cause: `${path} is missing or differs from the installed Harness file.`, resolution: "Review the changes and restore the installed version before retrying." };
     case "MANAGED_SKILL_CHANGED": return { cause: `${path} is missing or differs from the installed Harness skill.`, resolution: "Review the changes and restore the installed version before retrying." };
-    case "SHARED_CONFLICT": return { cause: `The Harness managed part of ${path} was changed after installation.`, resolution: "Compare that part with the new Harness setting before retrying. The installer will not overwrite it." };
+    case "SHARED_CONFLICT": return {
+      cause: details.item && details.item !== details.path
+        ? `The Harness setting ${item} in ${path} is missing or differs from the installed version.`
+        : `The Harness managed part of ${path} was changed after installation.`,
+      resolution: "Compare that part with the new Harness setting before retrying. The installer will not overwrite it.",
+    };
     case "TOML_ARRAY_COMMENT": return { cause: `${item} in ${path} contains a comment that could be lost during editing.`, resolution: "Move the comment outside the array and run the update again." };
     case "UNSUPPORTED_CHANGE": return { cause: `The requested change to ${item} in ${path} is not supported by this updater.`, resolution: null };
     case "DEPENDENCY_FAILED": return { cause: `The ${display(details.stage || "dependency installation")} step failed.`, resolution: null };

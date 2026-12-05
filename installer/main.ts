@@ -36,6 +36,27 @@ const projectScripts: Record<string, string> = Object.fromEntries(projectScriptN
   [name, packageScripts[name]]));
 const excludedNames = new Set([".DS_Store", ".venv", "node_modules", "__pycache__", "runtime", "install.json"]);
 
+// Extracted from a clean install of the published loomforwork@0.1.0 package.
+// MCP server cwd values use the installed template's __LFW_CWD__ placeholder.
+const LEGACY_0_1_0_SHARED_HASHES: InstallRecord["shared_hashes"] = {
+  "AGENTS.md": "sha256:3c2737e7332baee92be7af1068b5f7de52dca278e7f82e0199aedcea1220e37f",
+  ".gitignore": "sha256:d8223145d1c54b7fd6df9c0248cbf670d61cd7a8a79ccb73bcc0fa50da7a8a17",
+  ".codex/hooks.json": {
+    "UserPromptSubmit": "sha256:b0486c2194e58d344a79a65d2501ddc84e42c5f33cfad85ac798ea30e0658d51",
+    "PostToolUse": "sha256:72f7a1bcd5a5486132ade73ffd2301a4b3cb5579c2996662f19f406b1598d0b9",
+    "Stop": "sha256:1c9b68d49e2bd47996653f7b1d77a699370645a2223d024ceaeb21ee33a0bfa4"
+  },
+  ".codex/config.toml": {
+    "harness-state": "sha256:b32063172ec90baabedb3872e673f8b4c721940c9d72cd660617aa7f9cf35167",
+    "harness-memory": "sha256:4129ad0b0d73e24dfe67e059e27de47e68ceebc43ea6ecc43cf95b9979c94129"
+  },
+  "package.json": {
+    "console": "sha256:3b3ea68f93d5b96bbe3005382fea65338e9061dec1ed4e1b20808c1443177d8e",
+    "verify:install": "sha256:a2bb0ccd135403e45a25a1eb3b05e34983c0d8d03430e946d7e9a00c2b3f13d0",
+    "worktree:setup": "sha256:3ba12e8f44138d5d1d9ce382c9bb3ca60683ab2ff775d917e4d0e0e96d8869a0"
+  }
+};
+
 function fail(message: string, code = "UNEXPECTED_ERROR", details: Record<string, string> = {}): never {
   throw new InstallerError(code, details, message);
 }
@@ -386,7 +407,13 @@ function update(): void {
   }
   const desired = desiredShared();
   recordStage("Plan shared project file update");
-  const sharedPlan = planSharedUpdate(projectRoot, previous.shared_hashes, desired);
+  const legacyBaseline = previous.harness_version === "0.1.0" && previous.shared_hashes === undefined;
+  const sharedPlan = planSharedUpdate(
+    projectRoot,
+    legacyBaseline ? LEGACY_0_1_0_SHARED_HASHES : previous.shared_hashes,
+    desired,
+    legacyBaseline ? { legacyHarnessRoot: harnessTarget } : undefined,
+  );
   const stage = mkdtempSync(join(tmpdir(), "lfw-update-"));
   const stagedHarness = join(stage, "lfw");
   const oldHarness = join(stage, "previous-lfw");

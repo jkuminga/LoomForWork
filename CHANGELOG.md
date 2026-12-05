@@ -1,85 +1,105 @@
 # LoomForWork 변경 이력
 
-이 문서는 npm 배포 기준 이후의 커밋을 릴리스 준비 단위로 기록한다. 각 변경을 커밋 단위로 보존하고, 새 버전을 게시할 때 포함 범위와 버전 번호를 결정한다.
+npm 릴리스별 변경 사항을 최신 버전부터 기록한다. 새 변경은 미배포 섹션에 추가하고, 릴리스 범위가 확정되면 버전 섹션으로 옮긴다.
 
-## 배포 기준점: `loomforwork@0.1.0`
+## 미배포
 
-- npm registry의 `gitHead`(패키지 소스에 해당하는 Git 커밋 해시)는 `a7e9ec56f5e0c4013b92363b1c3122f97e13816b` (`chore: prepare npm package contents and metadata`, 2026-11-26)다.
-- 기준 커밋의 `package.json` 버전도 `0.1.0`이다. 이 저장소에는 버전 태그가 없어 npm registry의 `gitHead`를 기준으로 삼았다.
-- 확인 출처: [npm registry의 0.1.0 메타데이터](https://registry.npmjs.org/loomforwork/0.1.0)
+## 0.2.0 (게시 예정)
 
-## 0.1.0 이후 커밋 — 다음 배포 후보, 버전 미정
+### 웹콘솔과 작업 선택
 
-### `627e4a5` — `guide for update version and policy` (2026-11-26)
+- `w/`의 WI(작업 항목) 선택을 로컬 웹콘솔로 옮겼다. Ready·Backlog·Draft 필터, 검색, 상세 보기와 선택·취소를 제공한다.
+- 콘솔에 프로젝트 이름을 표시하고, 선택 창에서 요청한 Codex 세션을 확인할 수 있다. 병렬 워크트리의 선택 결과는 각 요청에 연결된다.
+- 전용 터미널 선택기와 설치·업데이트의 `fzf` 요구를 제거했다. `w/`를 사용하려면 로컬 콘솔 서버를 실행하고 브라우저 탭을 열어 둔다.
+
+### Feature와 작업 항목 관리
+
+- 기존 WI의 소속 Feature(여러 WI를 묶는 상위 목표)를 지정·변경·해제하고, Feature 상세에서 연결된 Draft WI를 만들 수 있다.
+- Feature 페이지는 Active 필터로 열리며, 연결 목록에서 취소된 WI는 토글로 표시할 수 있다.
+
+### 설치와 업데이트
+
+- 공개 `0.1.0` 설치본에서 직접 업데이트할 수 있다. 설치 기록에 `shared_hashes`(공유 설정의 하네스 관리 영역별 기준 해시)가 없으면 공개 `0.1.0` 원본 기준으로 검사한다. 모든 관리 영역이 일치하면 바로 업데이트하고, 불일치하거나 누락된 항목이 있으면 해당 위치를 표시하고 쓰기 전에 중단한다.
+- 공유 설정 다섯 파일의 하네스 관리 부분을 갱신하면서 나머지 사용자 설정을 보존한다. 설치·업데이트 실패에는 원인과 로그 경로가 표시된다.
+- `0.2.0` 패키지로 신규 설치와 공개 `0.1.0`에서의 업데이트를 검증했다. 관리 항목 충돌 시 중단, 사용자 스크립트와 작업·기억 DB 레코드 보존, 업데이트 후 Chrome에서 `w/` 선택을 확인했다.
+
+### 문서와 설계
+
+- 한·영 설치 안내와 하네스 동작 문서를 웹콘솔 흐름에 맞춰 갱신했다.
+- 공유 DB 스키마 검증과 이전 정책은 후속 설계로 기록했다.
+
+### 커밋별 기록
+
+#### `627e4a5` — `guide for update version and policy` (2026-11-26)
 
 - `docs/release-version-guide.md`에 버전 선택과 게시 기준을 기록했다. 수정 버전은 기존 동작을 유지하는 버그 수정, 기능 버전은 새 기능이나 사용법 변경, `1.0.0`은 핵심 사용법과 업데이트가 안정된 뒤 사용하도록 권고한다.
 - 기존 `0.1.0` 설치본의 업데이트를 검증하고 `installer/update-compatibility.json`의 `compatible_from`(업데이트 호환성이 검증된 기존 버전 목록)에 검증된 버전만 추가하도록 정했다.
 - 최상위 `docs/` 문서만 추가한 커밋이며 npm 패키지 파일 목록에는 포함되지 않는다.
 
-### `85fd3de` — `feat: add Feature links to existing WorkItems` (2026-11-26)
+#### `85fd3de` — `feat: add Feature links to existing WorkItems` (2026-11-26)
 
 - 기존 Draft·backlog·ready WI에서 `feature_id`(WI의 소속 Feature ID)를 연결·변경·해제할 수 있게 했다. API와 상태 저장소에서도 대상과 WI 상태를 검증한다.
 - 기존 WI 편집은 Draft 생성과 같은 카드형 Feature 선택 팝업을 사용한다. 새 Draft 선택 목록과 서버 양쪽에서 `cancelled` Feature의 신규 연결을 막는다. 이미 취소 Feature가 연결된 WI는 기존 연결을 유지하거나 해제할 수 있다.
 - Feature(여러 WI를 묶는 상위 목표)의 상태 자동 전이와 완료 제한은 설계 문서에 제안으로 기록했으며 이 커밋에서는 구현하지 않았다.
 - `lfw/` 코드와 설계 문서 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
 
-### `b728b68` — `feat: show project directory in Control Center` (2026-11-26)
+#### `b728b68` — `feat: show project directory in Control Center` (2026-11-26)
 
 - Control Center 실행기가 프로젝트 루트 경로를 서버에 전달한다.
 - 읽기 전용 `/api/project-context` 응답은 프로젝트 폴더 이름만 제공한다. 전체 경로는 브라우저에 보내지 않는다.
 - Control Center 상단과 브라우저 탭 제목에 프로젝트 이름을 표시한다. 경로를 확인할 수 없으면 표시를 생략한다.
 - `lfw/` 실행기·서버·API·화면 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
 
-### `e6a0910` — `Add draft creation from feature panel` (2026-11-27)
+#### `e6a0910` — `Add draft creation from feature panel` (2026-11-27)
 
 - Feature 상세 패널에 `Draft WI 추가` 버튼을 넣었다. 누르면 기존 Draft 생성 창을 열고, 현재 Feature를 `feature_id`(WI의 소속 Feature ID)에 미리 연결한 채 변경할 수 없도록 설정한다.
 - Draft 생성이 끝나면 Feature 상세와 연결된 WI 목록을 새로 불러오고 해당 패널을 유지한다. 취소된 Feature에서는 추가 버튼을 비활성화한다.
 - `lfw/` Control Center 화면 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
 
-### `4f2d587` — `fix: hide cancelled work items by default` (2026-11-27)
+#### `4f2d587` — `fix: hide cancelled work items by default` (2026-11-27)
 
 - Feature 상세의 연결된 WI 목록에서 취소된 WI를 기본으로 숨긴다. 취소된 항목이 있으면 스위치형 “취소된 WI도 보기” 토글로 확인할 수 있고, 표시 개수는 취소 항목을 제외한다.
 - 취소 WI 행에 초기 숨김 상태를 적용해 Feature 패널을 처음 열었을 때도 토글 상태와 목록이 일치하도록 수정했다.
 - `lfw/` Control Center 화면 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
 
-### `fe8930b` — `feat: default feature filter to active` (2026-11-27)
+#### `fe8930b` — `feat: default feature filter to active` (2026-11-27)
 
 - Feature 페이지에 처음 들어오면 Active 상태만 선택되도록 기본 필터를 변경했다. 다른 상태 필터와 All은 처음에는 선택되지 않는다.
 - `lfw/` Control Center 화면 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
 
-### `b844a67` — `feat: update shared installer files with diagnostics` (2026-11-30)
+#### `b844a67` — `feat: update shared installer files with diagnostics` (2026-11-30)
 
 - 새 설치 시 `install.json`의 `shared_hashes`(공유 파일에서 하네스가 관리하는 부분의 설치 기준 해시)를 기록하고, 업데이트 시 공유 파일 다섯 개의 관리 부분만 갱신하도록 했다. 사용자 내용과 주석을 보존하고 충돌·지원하지 않는 변경은 쓰기 전에 중단한다.
 - 설치·업데이트 실패 시 영어 원인·확실한 해결책·상세 로그 경로를 터미널에 표시한다. 원본 오류와 실행·복구 기록은 프로젝트 최상위 로그 파일에 남기고 쓸 수 없는 경우 임시 경로로 대체한다.
 - 설치 통합 테스트 6개와 오류 진단 테스트 6개가 통과했고 Bun 빌드 및 npm 패키지 포함 파일을 확인했다. 설치기·템플릿·의존성·테스트 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
 
-### `48daf3e` — `feat: select work items in Control Center` (2026-12-01)
+#### `48daf3e` — `feat: select work items in Control Center` (2026-12-01)
 
 - `w/` 요청의 WI 선택 화면을 Terminal·`fzf`에서 실행 중인 로컬 Control Center 모달로 전환했다. Ready·Backlog·Draft 필터, 검색, 상세 보기, 선택·취소를 제공한다.
 - 병렬 워크트리가 공유하는 서버 주소를 기록하고, 요청 등록 시 공유 상태 DB 일치를 확인한다. 선택 결과는 `request_id`(한 번의 선택 요청 ID)로 연결하며 첫 유효 결과만 확정한다.
 - 훅·서버 API 테스트와 설계 문서를 추가했다. 설치기의 `fzf` 필수 요구 제거는 웹 선택기 검증을 마친 뒤 별도 작업으로 진행한다.
 - `lfw/` 서버·화면·훅 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
 
-### `15be0fc` — `feat: refine work item selection modal layout` (2026-12-02)
+#### `15be0fc` — `feat: refine work item selection modal layout` (2026-12-02)
 
 - WI 선택기 모달 크기를 고정하고, 필터와 검색창을 한 행에 배치했다. 선택기를 열 때는 Ready 필터만 활성화한다.
 - WI 목록에는 상태 pill, 우선순위, 제목을 한 행에 표시한다. 상세 영역은 상태 pill과 WI ID를 나란히 두고 우선순위·종류를 각각 별도 행에 표시한다.
 - 긴 상세 내용의 내부 스크롤, 모바일 표시, 검색·필터 조작을 확인했다. `lfw/` Control Center 화면 변경이므로 npm 패키지에 포함되는 영역의 변경이다.
 
-### `45f2034` — `feat: show requesting Codex session in work item picker` (2026-12-02)
+#### `45f2034` — `feat: show requesting Codex session in work item picker` (2026-12-02)
 
 - WI 선택 모달의 헤더에 요청한 Codex 세션 이름을 강조해 표시한다.
 - 요청 시작 훅이 `threads.name`(Codex 세션 이름)을 로컬 DB에서 한 번 조회하고, 기존 선택 요청의 `session_label`(모달 표시용 이름)에 담는다. 조회할 수 없으면 짧은 식별자를 표시한다.
 - 훅과 API 테스트 35개를 통과했다. 두 요청의 표시값과 선택·취소 결과가 각 요청에 연결되는지 확인했다.
 
-### `dba4fab` — `chore: remove fzf work item picker dependency` (2026-12-05)
+#### `dba4fab` — `chore: remove fzf work item picker dependency` (2026-12-05)
 
 - `w/` 요청의 전용 터미널 선택기와 설치·업데이트의 `fzf` 필수 명령 검사를 제거했다. 웹 선택 요청의 검증과 만료된 이전 버전 임시 파일 정리는 유지했다.
 - 한·영 README와 하네스 문서를 웹 콘솔 선택 흐름으로 갱신하고 관련 테스트를 정리했다.
 - `fzf`가 없는 환경에서 패키지를 설치하고 Chrome에서 선택한 작업 항목이 요청 시작 훅에 반환되는지 확인했다. 전체 Python 테스트 269건 중 268건이 통과했고, 상태 저장소 테스트 1건은 변경 전 코드에서도 같은 실패를 재현했다.
 
-## 다음 게시 전 확인
+## 0.1.0
 
-- 현재 `HEAD` 기준 기능 변경은 `fzf` 선택기 제거 커밋 `dba4fab`까지 반영했다. 다음 게시 시 실제 `HEAD`와 포함 범위를 다시 확인한다.
-- 버전 가이드 기준으로 새 기능과 사용 방식 변경이 포함되어 있으므로 수정 버전으로 바로 묶을 변경만 있는 것은 아니다. 최종 버전은 다음 배포 범위와 호환성 검증 후 정한다.
-- 현재 `compatible_from`(업데이트 호환성이 검증된 기존 버전 목록)은 비어 있다. 다음 버전에서 `0.1.0` 설치본의 업데이트를 직접 검증하고, 검증을 통과한 뒤 호환 목록을 갱신해야 한다.
+- npm registry의 `gitHead`(패키지 소스에 해당하는 Git 커밋 해시)는 `a7e9ec56f5e0c4013b92363b1c3122f97e13816b` (`chore: prepare npm package contents and metadata`, 2026-11-26)다.
+- 기준 커밋의 `package.json` 버전도 `0.1.0`이다. 이 저장소에는 버전 태그가 없어 npm registry의 `gitHead`를 기준으로 삼았다.
+- 확인 출처: [npm registry의 0.1.0 메타데이터](https://registry.npmjs.org/loomforwork/0.1.0)

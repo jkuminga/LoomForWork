@@ -1,6 +1,6 @@
 {
   "name": "loomforwork",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A Codex harness for managing project work, runs, and reusable memory.",
   "license": "MIT",
   "private": false,

@@ -55,10 +55,12 @@ function markedParts(text, path) {
     content: text.slice(first + start.length + 1, last - 1) };
 }
 export function markedContent(text, path) { return markedParts(text, path).content; }
-function replaceMarked(text, path, oldHash, newBody) {
-  if (oldHash === contentHash(newBody)) return text;
+function replaceMarked(text, path, oldHash, newBody, verifyUnchanged) {
+  const unchanged = oldHash === contentHash(newBody);
+  if (unchanged && !verifyUnchanged) return text;
   const part = markedParts(text, path);
   if (contentHash(part.content) !== oldHash) fail(path, "사용자가 하네스 구획 안을 수정함");
+  if (unchanged) return text;
   return text.slice(0, part.from) + newBody + text.slice(part.to);
 }
 function jsonEdit(text, path, value, filename) {
@@ -78,23 +80,23 @@ function patchJsonValue(text, path, previous, next, filename) {
   }
   return jsonEdit(text, path, next, filename);
 }
-function updateHooks(text, baseline, desired) {
+function updateHooks(text, baseline, desired, verifyUnchanged) {
   let parsed;
   try { parsed = JSON.parse(text); } catch { fail(".codex/hooks.json", "현재 JSON 형식이 잘못됨", "INVALID_CONFIG"); }
   if (!parsed?.hooks || typeof parsed.hooks !== "object") fail(".codex/hooks.json", "hooks 객체가 없음", "INVALID_CONFIG");
   for (const [event, oldHash] of Object.entries(baseline)) {
     const newEntry = desired[event];
     if (!newEntry) fail(".codex/hooks.json", `${event} 삭제는 지원하지 않음`, "UNSUPPORTED_CHANGE", event);
-    if (contentHash(newEntry) === oldHash) continue;
+    if (contentHash(newEntry) === oldHash && !verifyUnchanged) continue;
     const commandPath = hookPaths[event];
     if (!commandPath) fail(".codex/hooks.json", `${event} 하네스 훅 식별 규칙이 없음`, "UNSUPPORTED_CHANGE", event);
     const entries = parsed.hooks[event];
-    if (!Array.isArray(entries)) fail(".codex/hooks.json", `${event} 목록이 없음`);
+    if (!Array.isArray(entries)) fail(".codex/hooks.json", `${event} 목록이 없음`, "SHARED_CONFLICT", event);
     const indices = entries.flatMap((entry, index) =>
       entry?.hooks?.some((hook) => typeof hook.command === "string" && hook.command.includes(commandPath)) ? [index] : []);
-    if (indices.length !== 1) fail(".codex/hooks.json", `${event}의 기존 하네스 훅을 한 개로 식별할 수 없음`);
+    if (indices.length !== 1) fail(".codex/hooks.json", `${event}의 기존 하네스 훅을 한 개로 식별할 수 없음`, "SHARED_CONFLICT", event);
     const currentEntry = entries[indices[0]];
-    if (contentHash(currentEntry) !== oldHash) fail(".codex/hooks.json", `${event} 하네스 훅을 사용자가 수정함`);
+    if (contentHash(currentEntry) !== oldHash) fail(".codex/hooks.json", `${event} 하네스 훅을 사용자가 수정함`, "SHARED_CONFLICT", event);
     text = patchJsonValue(text, ["hooks", event, indices[0]], currentEntry, newEntry, ".codex/hooks.json");
     parsed = JSON.parse(text);
   }
@@ -129,16 +131,22 @@ function tomlArrayHasComment(text, server, key) {
   }
   return true;
 }
-function updateConfig(text, baseline, desired) {
+function updateConfig(text, baseline, desired, legacyHarnessRoot) {
   let parsed;
   try { parsed = parseToml(text); } catch { fail(".codex/config.toml", "현재 TOML 형식이 잘못됨", "INVALID_CONFIG"); }
   for (const [server, oldHash] of Object.entries(baseline)) {
     const nextTable = desired[server];
     if (!nextTable) fail(".codex/config.toml", `${server} 삭제는 지원하지 않음`, "UNSUPPORTED_CHANGE", server);
-    if (contentHash(nextTable) === oldHash) continue;
+    if (!legacyHarnessRoot && contentHash(nextTable) === oldHash) continue;
     const currentTable = parsed.mcp_servers?.[server];
-    if (!currentTable) fail(".codex/config.toml", `${server} 서버가 없음`);
-    if (contentHash(currentTable) !== oldHash) fail(".codex/config.toml", `${server} 하네스 서버 설정을 사용자가 수정함`);
+    if (!currentTable) fail(".codex/config.toml", `${server} 서버가 없음`, "SHARED_CONFLICT", server);
+    if (legacyHarnessRoot && currentTable.cwd !== legacyHarnessRoot) {
+      fail(".codex/config.toml", `${server}.cwd가 설치 경로와 다름`, "SHARED_CONFLICT", `${server}.cwd`);
+    }
+    const baselineTable = legacyHarnessRoot ? { ...currentTable, cwd: "__LFW_CWD__" } : currentTable;
+    if (contentHash(baselineTable) !== oldHash) {
+      fail(".codex/config.toml", `${server} 하네스 서버 설정을 사용자가 수정함`, "SHARED_CONFLICT", server);
+    }
     for (const key of new Set([...Object.keys(currentTable), ...Object.keys(nextTable)])) {
       const oldValue = currentTable[key];
       const nextValue = nextTable[key];
@@ -164,35 +172,38 @@ function updateConfig(text, baseline, desired) {
   }
   return text;
 }
-function updatePackage(text, baseline, desired) {
+function updatePackage(text, baseline, desired, verifyUnchanged) {
   let parsed;
   try { parsed = JSON.parse(text); } catch { fail("package.json", "현재 JSON 형식이 잘못됨", "INVALID_CONFIG"); }
   if (!parsed.scripts || typeof parsed.scripts !== "object") fail("package.json", "scripts 객체가 없음", "INVALID_CONFIG");
   for (const key of new Set([...Object.keys(baseline), ...Object.keys(desired)])) {
     const oldHash = baseline[key];
     const newValue = desired[key];
-    if (own(desired, key) && contentHash(newValue) === oldHash) continue;
+    const unchanged = own(desired, key) && contentHash(newValue) === oldHash;
+    if (unchanged && !verifyUnchanged) continue;
     if (oldHash === undefined && own(parsed.scripts, key)) fail("package.json", `scripts.${key}를 사용자가 수정함`, "CONFIG_COLLISION", `scripts.${key}`);
     if (oldHash !== undefined && (!own(parsed.scripts, key) || contentHash(parsed.scripts[key]) !== oldHash)) {
-      fail("package.json", `scripts.${key}를 사용자가 수정함`);
+      fail("package.json", `scripts.${key}를 사용자가 수정함`, "SHARED_CONFLICT", `scripts.${key}`);
     }
+    if (unchanged) continue;
     text = jsonEdit(text, ["scripts", key], newValue, "package.json");
     parsed = JSON.parse(text);
   }
   return text;
 }
-export function planSharedUpdate(projectRoot, baseline, desired) {
+export function planSharedUpdate(projectRoot, baseline, desired, { legacyHarnessRoot } = {}) {
   if (!baseline || typeof baseline["AGENTS.md"] !== "string" || typeof baseline[".gitignore"] !== "string" ||
       !baseline[".codex/hooks.json"] || !baseline[".codex/config.toml"] || !baseline["package.json"]) {
     fail("lfw/install.json", "설치 당시 공유 파일 해시가 없음", "MISSING_BASELINE");
   }
   const originals = Object.fromEntries(Object.keys(desired).map((path) => [path, read(join(projectRoot, path))]));
+  const verifyUnchanged = Boolean(legacyHarnessRoot);
   const results = {
-    "AGENTS.md": replaceMarked(originals["AGENTS.md"], "AGENTS.md", baseline["AGENTS.md"], desired["AGENTS.md"]),
-    ".gitignore": replaceMarked(originals[".gitignore"], ".gitignore", baseline[".gitignore"], desired[".gitignore"]),
-    ".codex/hooks.json": updateHooks(originals[".codex/hooks.json"], baseline[".codex/hooks.json"], desired[".codex/hooks.json"]),
-    ".codex/config.toml": updateConfig(originals[".codex/config.toml"], baseline[".codex/config.toml"], desired[".codex/config.toml"]),
-    "package.json": updatePackage(originals["package.json"], baseline["package.json"], desired["package.json"]),
+    "AGENTS.md": replaceMarked(originals["AGENTS.md"], "AGENTS.md", baseline["AGENTS.md"], desired["AGENTS.md"], verifyUnchanged),
+    ".gitignore": replaceMarked(originals[".gitignore"], ".gitignore", baseline[".gitignore"], desired[".gitignore"], verifyUnchanged),
+    ".codex/hooks.json": updateHooks(originals[".codex/hooks.json"], baseline[".codex/hooks.json"], desired[".codex/hooks.json"], verifyUnchanged),
+    ".codex/config.toml": updateConfig(originals[".codex/config.toml"], baseline[".codex/config.toml"], desired[".codex/config.toml"], legacyHarnessRoot),
+    "package.json": updatePackage(originals["package.json"], baseline["package.json"], desired["package.json"], verifyUnchanged),
   };
   JSON.parse(results[".codex/hooks.json"]);
   parseToml(results[".codex/config.toml"]);
