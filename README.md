@@ -1,6 +1,6 @@
 <div align="center">
 
-# FLoomForWork
+# LoomForWork
 
 ![LoomForWork 메인 이미지](assets/loomforwork-hero.png)
 
