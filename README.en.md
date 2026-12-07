@@ -19,6 +19,25 @@ When you select a WI for a Codex request, Codex can use its goal, acceptance cri
 
 Use LoomForWork to keep your tasks and work history in one place and make the next task easier to start.
 
+## Latest update - v0.2.0
+
+### Work item selection in the web console
+
+- Send a `w/` request to select a WI (work item) in the web console. The picker supports Ready, Backlog, and Draft filters, search, item details, selection, and cancellation.
+- The console shows the project name, and the picker shows the name of the Codex session that sent the request. When several Git worktrees send requests at the same time, each selection is tied to its own request.
+- The dedicated terminal picker has been removed. Installation and updates no longer require `fzf`.
+
+### Web console UI improvements
+
+- You can assign, change, or remove the Feature (a shared goal for related WIs) of an existing WI. You can also create a linked Draft WI (a work item whose execution plan still needs to be defined) from the Feature details.
+
+### Installation and updates
+
+- Updates change only the parts of shared files managed by the harness. If a managed setting conflicts, the installer identifies it and stops before making changes.
+- If installation or an update fails, the terminal shows the cause and the path to the detailed log.
+
+For earlier releases details, see the [full changelog](CHANGELOG.md).
+
 &nbsp;
 
 ## 📦 Installation
