@@ -114,6 +114,10 @@ Or:
 lfw/bin/harness-control-center
 ```
 
+**The web console server must be running to select a work item with a `w/` request**. Open the web console in a browser tab before sending the request to Codex. Once you send the request, the work item picker will appear in that tab.
+
+
+
 In the web console, you can create Features and WIs, browse registered items, track completed work, and inspect long-term memory saved during tasks. You can also add background information and decisions as WI memos for Codex to reference in later work.
 
 ### 4. Trust the hooks and verify the installation
