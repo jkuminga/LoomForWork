@@ -1,12 +1,15 @@
 /** Install the packaged Harness into the current Git project. */
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { contentHash, hashesFor, markedContent, planSharedUpdate } from "./shared-update.mjs";
 import { InstallerError, recordCommand, recordStage } from "./diagnostics.mjs";
+
+import { backupDatabases, checkSchemas, copyDatabase, names, publishManifest, requireDatabasesIdle,
+  requireNoPendingUpdate, stageMigration, verifyTargetDatabases, writeAtomic, type DatabaseName } from "./database-update.ts";
 
 type InstallRecord = {
   format_version: 1;
@@ -288,6 +291,9 @@ function recordForCurrent(versionValue: string, sharedHashOverride?: InstallReco
 }
 function install(): void {
   recordStage("Read installation record");
+  if (existsSync(join(projectRoot, ".git"))) {
+    requireNoPendingUpdate(join(gitCommonDirectory(), "harness-data"));
+  }
   const current = parseRecord();
   const nextVersion = version();
   if (current) {
@@ -314,12 +320,17 @@ function install(): void {
   let createdGit = false;
   let createdDatabases: string[] = [];
   let preserveStage = false;
+  let publishedManifest: string | undefined;
   try {
     recordStage("Copy Harness source to staging directory");
     copySource(stagedHarness);
     prepareDependencies(stagedHarness);
     if (!rootExists) { run("git", ["init", "-q"]); createdGit = true; }
     const common = gitCommonDirectory();
+    const data = join(common, "harness-data");
+    requireNoPendingUpdate(data);
+    const existingDatabases = ["state.db", "memorygraph.db"].some(name => existsSync(join(data, name)));
+    if (existingDatabases || existsSync(join(data, "schema-manifest.json"))) checkSchemas(data);
     recordStage("Apply shared project files");
     for (const [path, content] of shared) {
       if (existsSync(path)) {
@@ -342,7 +353,12 @@ function install(): void {
     }
     createdDatabases = [join(common, "harness-data/state.db"), join(common, "harness-data/memorygraph.db")]
       .filter((path) => !existsSync(path));
-    initializeDatabases(common);
+    if (!existingDatabases) initializeDatabases(common);
+    verifyTargetDatabases(data);
+    if (!existsSync(join(data, "schema-manifest.json"))) {
+      publishManifest(data);
+      publishedManifest = join(data, "schema-manifest.json");
+    }
     recordStage("Write installation record");
     writeFileSync(recordPath, `${JSON.stringify(recordForCurrent(nextVersion), null, 2)}\n`, { flag: "wx" });
     console.log(`Harness ${nextVersion} installed in ${projectRoot}.`);
@@ -354,6 +370,9 @@ function install(): void {
     }
     for (const [path, backup] of backups) {
       try { cpSync(backup, path); } catch (e) { restoreErrors.push(`${path}: ${e}`); }
+    }
+    if (publishedManifest) {
+      try { unlinkSync(publishedManifest); } catch (e) { restoreErrors.push(String(e)); }
     }
     for (const path of createdDatabases) {
       try { rmSync(path, { force: true }); } catch (e) { restoreErrors.push(`${path}: ${e}`); }
@@ -373,8 +392,25 @@ function install(): void {
   }
 }
 
+function worktreePaths(): string[] {
+  const listing = run("git", ["worktree", "list", "--porcelain", "-z"]);
+  return listing.split("\0").filter(line => line.startsWith("worktree "))
+    .map(line => line.slice("worktree ".length));
+}
+
+function otherInstalledWorktrees(paths: string[], nextVersion: string): string[] {
+  return paths.filter(path => resolve(path) !== projectRoot && existsSync(join(path, "lfw", "install.json")))
+    .filter(path => {
+      try { return json(join(path, "lfw", "install.json")).harness_version !== nextVersion; }
+      catch { return true; }
+    });
+}
+
 function update(): void {
   recordStage("Read installation record and compatibility policy");
+  const common = gitCommonDirectory();
+  const data = join(common, "harness-data");
+  requireNoPendingUpdate(data);
   const previous = parseRecord();
   if (!previous) fail("설치 기록이 없습니다. 먼저 install을 실행하세요.", "MISSING_RECORD");
   const nextVersion = version();
@@ -391,7 +427,10 @@ function update(): void {
     fail(`${previous.harness_version}에서 ${nextVersion}으로 직접 업데이트할 수 없습니다. 공유 설정 또는 DB 이전이 필요할 수 있습니다.`, "INCOMPATIBLE_VERSION");
   }
   checkPrerequisites();
-  const common = gitCommonDirectory();
+  recordStage("Verify shared database schemas");
+  checkSchemas(data, previous.harness_version);
+  const worktrees = worktreePaths();
+  requireDatabasesIdle(data, worktrees);
   recordStage("Verify installed Harness files and skills");
   for (const [path, expected] of Object.entries(previous.managed_files)) {
     const target = resolve(harnessTarget, path);
@@ -414,7 +453,8 @@ function update(): void {
     desired,
     legacyBaseline ? { legacyHarnessRoot: harnessTarget } : undefined,
   );
-  const stage = mkdtempSync(join(tmpdir(), "lfw-update-"));
+  const otherWorktrees = otherInstalledWorktrees(worktrees, nextVersion);
+  const stage = mkdtempSync(join(projectRoot, ".lfw-update-"));
   const stagedHarness = join(stage, "lfw");
   const oldHarness = join(stage, "previous-lfw");
   const oldSkills = join(stage, "previous-skills");
@@ -422,6 +462,12 @@ function update(): void {
   let applied = false;
   let sharedApplied = false;
   let preserveStage = false;
+  let marked = false;
+  let published = false;
+  const appliedDatabases: DatabaseName[] = [];
+  let oldManifest: string | undefined;
+  const marker = join(data, "schema-update-pending.json");
+  const manifest = join(data, "schema-manifest.json");
   try {
     recordStage("Stage replacement Harness files and backups");
     copySource(stagedHarness);
@@ -449,6 +495,40 @@ function update(): void {
     for (const skill of Object.keys(previous.installed_skills)) {
       cpSync(join(skillRoot, skill), join(oldSkills, skill), { recursive: true });
     }
+    const hasManifest = existsSync(manifest);
+    if (hasManifest) {
+      oldManifest = read(manifest);
+      writeFileSync(join(stage, "previous-schema-manifest.json"), oldManifest, { mode: 0o600 });
+    }
+    const updateRecord = {
+      format_version: 1, project_root: projectRoot, backup_directory: stage,
+      previous_version: previous.harness_version, target_version: nextVersion,
+      previous_manifest_exists: hasManifest,
+    };
+    const recordPhase = (phase: string) => writeAtomic(marker,
+      JSON.stringify({ ...updateRecord, phase, applied_databases: appliedDatabases }) + "\n");
+    recordPhase("preparing");
+
+    marked = true;
+    requireDatabasesIdle(data, worktrees);
+    const migration = checkSchemas(data, previous.harness_version);
+    backupDatabases(data, stage);
+    if (migration) {
+      const migrated = join(stage, "migrated");
+      mkdirSync(migrated, { mode: 0o700 });
+      stageMigration(stage, migrated, migration);
+      recordStage("Publish migrated shared databases");
+      for (const name of names) {
+        if (!migration.scripts[name]) continue;
+        appliedDatabases.push(name);
+        recordPhase("publishing_databases");
+        copyDatabase(migrated, data, name);
+      }
+      verifyTargetDatabases(data);
+    } else {
+      verifyTargetDatabases(stage);
+    }
+    recordPhase("publishing_harness");
     recordStage("Replace Harness files and skills");
     renameSync(harnessTarget, oldHarness);
     applied = true;
@@ -459,20 +539,36 @@ function update(): void {
     for (const skill of requiredSkills) {
       cpSync(join(harnessTarget, "skills", skill), join(skillRoot, skill), { recursive: true });
     }
-    // Initialization validates the existing shared databases without replacing them.
-    initializeDatabases(common);
     recordStage("Apply shared project file update");
     for (const [path, content] of Object.entries(sharedPlan.results)) {
       if (content === sharedPlan.originals[path]) continue;
       sharedApplied = true;
       writeFileSync(join(projectRoot, path), content);
     }
+    recordPhase("publishing_records");
     recordStage("Write updated installation record");
-    writeFileSync(recordPath, `${JSON.stringify(recordForCurrent(nextVersion, hashesFor(desired)), null, 2)}\n`);
+    publishManifest(data, Boolean(migration));
+    published = !hasManifest || Boolean(migration);
+    writeAtomic(recordPath, `${JSON.stringify(recordForCurrent(nextVersion, hashesFor(desired)), null, 2)}\n`);
+    unlinkSync(marker);
+    marked = false;
     console.log(`Harness updated from ${previous.harness_version} to ${nextVersion}.`);
+    for (const path of otherWorktrees) {
+      console.log(`Before using Harness in ${path}, run bunx loomforwork@${nextVersion} update from that worktree.`);
+    }
   } catch (error) {
     recordStage("Restore files after failed update");
     const restoreErrors: string[] = [];
+    if (published) {
+      try {
+        if (oldManifest === undefined) unlinkSync(manifest);
+        else writeAtomic(manifest, oldManifest);
+      } catch (restoreError) { restoreErrors.push(String(restoreError)); }
+    }
+    for (const name of appliedDatabases.reverse()) {
+      try { copyDatabase(stage, data, name); }
+      catch (restoreError) { restoreErrors.push(`${name}: ${restoreError}`); }
+    }
     if (sharedApplied) {
       for (const path of Object.keys(sharedPlan.originals)) {
         try { cpSync(join(stage, "shared-backups", path), join(projectRoot, path)); }
@@ -492,6 +588,9 @@ function update(): void {
       } catch (restoreError) {
         restoreErrors.push(`하네스/스킬: ${restoreError}`);
       }
+    }
+    if (marked && restoreErrors.length === 0) {
+      try { unlinkSync(marker); } catch (restoreError) { restoreErrors.push(String(restoreError)); }
     }
     if (restoreErrors.length) {
       preserveStage = true;

@@ -175,6 +175,10 @@ def open_database(
     """Open the state DB and guarantee that SQLite foreign keys are active."""
 
     path = Path(database_path)
+    try:
+        shared_paths.require_database_available(path)
+    except RuntimeError as error:
+        raise ConflictError(str(error)) from error
     if path.resolve() == DEFAULT_DATABASE_PATH.resolve() and not path.exists():
         try:
             shared_paths.require_migrated_before_create(DEFAULT_DATABASE_PATH, "state.db")
@@ -185,6 +189,11 @@ def open_database(
         path.parent.chmod(0o700)
     is_new = not path.exists()
     database = sqlite3.connect(path)
+    try:
+        shared_paths.require_database_available(path)
+    except RuntimeError as error:
+        database.close()
+        raise ConflictError(str(error)) from error
     if is_new and path.resolve() == DEFAULT_DATABASE_PATH.resolve():
         path.chmod(0o600)
     database.row_factory = sqlite3.Row

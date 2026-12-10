@@ -1,9 +1,10 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Database as BunDatabase } from "bun:sqlite";
 
+import supportedManifest from "../../../schema-fingerprints.json";
 import { SQLiteBackend } from "../../../vendor/memory-graph/ts/src/backends/sqlite.ts";
 import {
   createMemory,
@@ -83,23 +84,42 @@ async function withoutInfoLogs<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
+function requireDatabaseAvailable(databasePath: string): void {
+  const marker = join(dirname(resolve(databasePath)), "schema-update-pending.json");
+  if (existsSync(marker)) throw new Error(`Shared database update is pending. See ${marker}`);
+  const manifest = join(dirname(marker), "schema-manifest.json");
+  if (!existsSync(manifest)) return;
+  const expected = supportedManifest.databases["memorygraph.db"];
+  try {
+    const installed = JSON.parse(readFileSync(manifest, "utf8"));
+    const observed = installed.databases?.["memorygraph.db"];
+    if (installed.format_version === supportedManifest.format_version &&
+        observed?.user_version === expected.user_version && observed.sha256 === expected.sha256) return;
+  } catch {
+    // Unreadable manifests cannot establish compatibility.
+  }
+  throw new Error(`Shared database schema is incompatible. Update the Harness in ${findProjectRoot()}`);
+}
+
 async function openMemoryBackendOnce(databasePath: string): Promise<SQLiteBackend> {
-  if (existsSync(databasePath)) {
-    const preflight = new BunDatabase(databasePath, { readonly: true, create: false });
-    try {
+  requireDatabaseAvailable(databasePath);
+  const preflight = existsSync(databasePath)
+    ? new BunDatabase(databasePath, { readonly: true, create: false })
+    : undefined;
+  const backend = new SQLiteBackend(databasePath);
+  try {
+    requireDatabaseAvailable(databasePath);
+    if (preflight) {
       const version = preflight.query("PRAGMA user_version").get() as { user_version: number };
       const schema = preflight.query("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").get();
       if (schema && version.user_version !== MEMORY_SCHEMA_VERSION) {
         throw new Error(`memorygraph.db schema version ${version.user_version} differs from supported version ${MEMORY_SCHEMA_VERSION}`);
       }
-    } finally {
-      preflight.close();
     }
-  }
-  const backend = new SQLiteBackend(databasePath);
-  try {
     await withoutInfoLogs(async () => {
+      requireDatabaseAvailable(databasePath);
       await backend.connect();
+      requireDatabaseAvailable(databasePath);
       await backend.initializeSchema();
       backend.db!.exec(`PRAGMA user_version = ${MEMORY_SCHEMA_VERSION}`);
     });
@@ -111,6 +131,8 @@ async function openMemoryBackendOnce(databasePath: string): Promise<SQLiteBacken
       // Keep the original connection or schema error.
     }
     throw error;
+  } finally {
+    preflight?.close();
   }
 }
 

@@ -1,8 +1,10 @@
 """Black-box installer checks against disposable local projects."""
 
 import json
+from contextlib import closing
 import hashlib
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import tomllib
@@ -52,7 +54,7 @@ class InstallerTests(unittest.TestCase):
         config = config.replace('"apply_unplanned_review_recovery"', '"apply_unplanned_review_recovery", "new_tool"')
         (templates / "config.toml").write_text(config)
         (package_root / "installer/update-compatibility.json").write_text(json.dumps({
-            "format_version": 1, "compatible_from": ["0.1.0"]}))
+            "format_version": 1, "compatible_from": ["0.1.0", "0.2.0"]}))
         return package_root / "installer/cli.ts"
 
     def test_existing_project_preserves_shared_content_and_second_install_is_noop(self) -> None:
@@ -148,6 +150,7 @@ class InstallerTests(unittest.TestCase):
         broken_root.mkdir()
         shutil.copytree(SOURCE / "installer", broken_root / "installer")
         (broken_root / "node_modules").symlink_to(SOURCE / "node_modules", target_is_directory=True)
+        (broken_root / "lfw").symlink_to(SOURCE / "lfw", target_is_directory=True)
         (broken_root / "package.json").write_text("invalid package json")
         result = subprocess.run(["bun", str(broken_root / "installer/cli.ts"), "install"],
                                 cwd=self.project, capture_output=True, text=True)
@@ -181,6 +184,130 @@ class InstallerTests(unittest.TestCase):
         expected_cwd = self.project.resolve() / "lfw"
         self.assertEqual(config.read_text().count(f'cwd = "{expected_cwd}"'), 2)
         self.assertTrue((self.project / ".git").is_dir())
+
+    def test_update_checks_legacy_schema_before_publishing(self) -> None:
+        first = self.install()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        data = self.project / ".git" / "harness-data"
+        manifest = data / "schema-manifest.json"
+        expected = manifest.read_bytes()
+        record = self.project / "lfw" / "install.json"
+        old_record = record.read_bytes()
+        updated_cli = self.update_package()
+        other = self.project / "worktree-b"
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                        "commit", "--allow-empty", "-m", "Initialize fixture"],
+                       cwd=self.project, check=True, capture_output=True)
+        subprocess.run(["git", "worktree", "add", "--detach", str(other)],
+                       cwd=self.project, check=True, capture_output=True)
+        installed = subprocess.run(["bun", str(CLI), "install"], cwd=other, capture_output=True, text=True)
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+
+        manifest.write_text("{broken")
+        result = subprocess.run(["bun", str(updated_cli), "update"], cwd=self.project, capture_output=True, text=True)
+        self.assertIn("invalid schema manifest", result.stderr)
+        self.assertEqual(record.read_bytes(), old_record)
+
+        manifest.unlink()
+        database = data / "state.db"
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute("CREATE TABLE user_schema_change (id INTEGER)")
+        result = subprocess.run(["bun", str(updated_cli), "update"], cwd=self.project, capture_output=True, text=True)
+        self.assertIn("schema definitions differ", result.stderr)
+        self.assertEqual(record.read_bytes(), old_record)
+        self.assertFalse(manifest.exists())
+
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute("DROP TABLE user_schema_change")
+        before = database.read_bytes()
+        with closing(sqlite3.connect(database)) as connection:
+            connection.execute("SELECT 1 FROM sqlite_schema").fetchone()
+            result = subprocess.run(["bun", str(updated_cli), "update"], cwd=self.project, capture_output=True, text=True)
+            self.assertIn("close the processes using the shared databases", result.stderr)
+        result = subprocess.run(["bun", str(updated_cli), "update"], cwd=self.project, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("worktree-b", result.stdout)
+        self.assertEqual(manifest.read_bytes(), expected)
+        previous_manifest_mtime = manifest.stat().st_mtime_ns
+        result = subprocess.run(["bun", str(updated_cli), "update"], cwd=other, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(manifest.stat().st_mtime_ns, previous_manifest_mtime)
+        self.assertEqual(database.read_bytes(), before)
+
+    def test_database_migration_rolls_back_and_interrupted_publish_requires_recovery(self) -> None:
+        first = self.install()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        updated_cli = self.update_package()
+        package = updated_cli.parent.parent
+        (package / "lfw").unlink()
+        shutil.copytree(SOURCE / "lfw", package / "lfw",
+                        ignore=shutil.ignore_patterns(".venv", "node_modules", "__pycache__"))
+        data = self.project / ".git" / "harness-data"
+        manifest = data / "schema-manifest.json"
+        before = manifest.read_bytes()
+        record = self.project / "lfw" / "install.json"
+        old_record = record.read_bytes()
+        target = json.loads(before)
+        statement = "CREATE TABLE migration_test (id INTEGER PRIMARY KEY);"
+        for name in ("state.db", "memorygraph.db"):
+            with closing(sqlite3.connect(data / name)) as source, closing(sqlite3.connect(":memory:")) as copy:
+                source.backup(copy)
+                copy.executescript(statement)
+                rows = copy.execute(
+                    "SELECT type,name,tbl_name,sql FROM sqlite_schema "
+                    "WHERE substr(name,1,7) <> 'sqlite_' AND type IN ('table','index','view','trigger') "
+                    "ORDER BY type COLLATE BINARY,name COLLATE BINARY,tbl_name COLLATE BINARY"
+                ).fetchall()
+                digest = hashlib.sha256(json.dumps([1, rows], ensure_ascii=False, separators=(",", ":")).encode())
+                target["databases"][name]["sha256"] = digest.hexdigest()
+        (package / "lfw" / "schema-fingerprints.json").write_text(json.dumps(target))
+        (updated_cli.parent / "migration-test.sql").write_text(statement)
+        implementation = updated_cli.parent / "database-update.ts"
+        implementation.write_text(implementation.read_text().replace(
+            "const migrations: Record<string, Migration> = {};",
+            'const migrations: Record<string, Migration> = {"0.2.0": {from: baseline, scripts: '
+            '{"state.db": "./migration-test.sql", "memorygraph.db": "./migration-test.sql"}}};',
+        ))
+        main = updated_cli.parent / "main.ts"
+        original = main.read_text()
+
+        def update():
+            return subprocess.run(["bun", str(updated_cli), "update"], cwd=self.project,
+                                  capture_output=True, text=True)
+
+        failures = (
+            ("copyDatabase(migrated, data, name);", "copyDatabase(migrated, data, name); throw Error('first DB');", "first DB"),
+            ('recordStage("Apply shared project file update");',
+             'throw Error("after database and Harness file publication");', "after database and Harness file publication"),
+        )
+        for before_failure, injection, message in failures:
+            with self.subTest(injection=injection):
+                main.write_text(original.replace(before_failure, injection, 1))
+                result = update()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, (self.project / "loomforwork-install.log").read_text())
+                self.assertEqual(manifest.read_bytes(), before)
+                self.assertEqual(record.read_bytes(), old_record)
+                for name in ("state.db", "memorygraph.db"):
+                    with closing(sqlite3.connect(data / name)) as connection:
+                        self.assertIsNone(connection.execute(
+                            "SELECT 1 FROM sqlite_schema WHERE name='migration_test'"
+                        ).fetchone())
+                self.assertFalse((data / "schema-update-pending.json").exists())
+
+        main.write_text(original.replace(
+            'recordStage("Write updated installation record");',
+            'process.kill(process.pid, "SIGKILL");',
+        ))
+        self.assertNotEqual(update().returncode, 0)
+        self.assertFalse(record.exists())
+        marker = json.loads((data / "schema-update-pending.json").read_text())
+        self.assertEqual(marker["phase"], "publishing_records")
+        self.assertEqual(marker["applied_databases"], ["state.db", "memorygraph.db"])
+        backups = Path(marker["backup_directory"])
+        self.assertTrue((backups / "previous-lfw" / "install.json").is_file())
+        self.assertTrue((backups / "previous-schema-manifest.json").is_file())
+        self.assertIn("unfinished update", update().stderr)
 
     def test_update_changes_five_managed_parts_and_preserves_user_content(self) -> None:
         subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)

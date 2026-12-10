@@ -90,9 +90,10 @@ class SharedWorktreeIntegrationTests(unittest.TestCase):
             PROJECT_ROOT / "lfw" / "vendor" / "memory-graph" / "ts" / "src",
             harness / "vendor" / "memory-graph" / "ts" / "src",
         )
-        shutil.copy2(PROJECT_ROOT / "lfw" / "schema.sql", harness / "schema.sql")
+        for name in ("schema.sql", "schema-fingerprints.json"):
+            shutil.copy2(PROJECT_ROOT / "lfw" / name, harness / name)
         self._git("init", "-q", str(self.primary))
-        self._git("-C", str(self.primary), "add", "lfw/src", "lfw/vendor/memory-graph/ts/src", "lfw/schema.sql")
+        self._git("-C", str(self.primary), "add", "lfw")
         self._git("-C", str(self.primary), "-c", "user.name=Harness Test",
                   "-c", "user.email=harness-test@example.invalid", "commit", "-qm", "fixture")
         self._git("-C", str(self.primary), "worktree", "add", "-q", "-b", "secondary",
