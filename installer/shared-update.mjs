@@ -34,7 +34,7 @@ export function hashesFor(desired) {
       .map(([key, value]) => [key, contentHash(value)])),
   };
 }
-function markedParts(text, path) {
+export function markedParts(text, path) {
   const [start, end] = markers[path];
   const first = text.indexOf(start);
   const last = text.indexOf(end, first + start.length);

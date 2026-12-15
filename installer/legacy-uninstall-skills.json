@@ -1,0 +1,29 @@
+{
+  "extract-features": [
+    "LICENSE",
+    "SKILL.md"
+  ],
+  "memory-finalize": [
+    "SKILL.md",
+    "references/memory-model.md",
+    "references/scoring.md"
+  ],
+  "mvp-to-prd": [
+    "LICENSE",
+    "SKILL.md"
+  ],
+  "verify-prd": [
+    "LICENSE",
+    "SKILL.md"
+  ],
+  "work-finish": [
+    "SKILL.md"
+  ],
+  "work-item-create": [
+    "SKILL.md",
+    "agents/openai.yaml"
+  ],
+  "work-start": [
+    "SKILL.md"
+  ]
+}

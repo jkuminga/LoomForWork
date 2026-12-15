@@ -1,7 +1,7 @@
 /** Install the packaged Harness into the current Git project. */
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,12 +11,20 @@ import { InstallerError, recordCommand, recordStage } from "./diagnostics.mjs";
 import { backupDatabases, checkSchemas, copyDatabase, names, publishManifest, requireDatabasesIdle,
   requireNoPendingUpdate, stageMigration, verifyTargetDatabases, writeAtomic, type DatabaseName } from "./database-update.ts";
 
-type InstallRecord = {
+import { chooseRemovalMode, confirmRemoval, type RemovalMode } from "./uninstall-menu.ts";
+import { dependencyDirectories, planUninstall } from "./uninstall-plan.ts";
+import { renderUninstallPreview } from "./uninstall-preview.ts";
+import { planSettingsEdits } from "./uninstall-settings.ts";
+import { applyUninstall, pendingUninstall, readUninstallJournal, recoverUninstall } from "./uninstall-transaction.ts";
+
+export type InstallRecord = {
   format_version: 1;
   harness_version: string;
   integrations: string[];
   managed_files: Record<string, string>;
   installed_skills: Record<string, string>;
+  installed_skill_files?: Record<string, string[]>;
+  dependency_directories?: string[];
   shared_hashes: {
     "AGENTS.md": string;
     ".gitignore": string;
@@ -124,7 +132,7 @@ function checkPrerequisites(): void {
 }
 function gitCommonDirectory(): string {
   const root = run("git", ["rev-parse", "--show-toplevel"]);
-  if (resolve(root) !== projectRoot) fail(`대상은 Git 저장소 루트여야 합니다: ${root}`, "GIT_ROOT", { path: root });
+  if (resolve(root) !== projectRoot) fail(`Run this command from the Git repository root: ${root}`, "GIT_ROOT", { path: root });
   return run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
 }
 function parseRecord(): InstallRecord | null {
@@ -134,7 +142,7 @@ function parseRecord(): InstallRecord | null {
   catch (error) { throw new InstallerError("INVALID_RECORD", { path: recordPath }, `Invalid installation record: ${recordPath}`, error); }
   if (record.format_version !== 1 || typeof record.harness_version !== "string" ||
       !record.managed_files || !record.installed_skills || !Array.isArray(record.integrations)) {
-    fail(`설치 기록 형식이 잘못되었습니다: ${recordPath}`, "INVALID_RECORD", { path: recordPath });
+    fail(`Invalid installation record format: ${recordPath}`, "INVALID_RECORD", { path: recordPath });
   }
   return record;
 }
@@ -285,14 +293,22 @@ function recordForCurrent(versionValue: string, sharedHashOverride?: InstallReco
   const managed_files: Record<string, string> = {};
   for (const path of files(harnessSource)) managed_files[path] = hash(join(harnessTarget, path));
   const installed_skills: Record<string, string> = {};
-  for (const skill of requiredSkills) installed_skills[skill] = directoryHash(join(projectRoot, ".agents/skills", skill));
+  const installed_skill_files: Record<string, string[]> = {};
+  for (const skill of requiredSkills) {
+    installed_skills[skill] = directoryHash(join(projectRoot, ".agents/skills", skill));
+    installed_skill_files[skill] = files(join(harnessSource, "skills", skill));
+  }
+  const dependency_directories = dependencyDirectories.filter(path => existsSync(join(projectRoot, path)));
   return { format_version: 1, harness_version: versionValue, integrations, managed_files, installed_skills,
+    installed_skill_files, dependency_directories,
     shared_hashes: sharedHashOverride ?? sharedHashes() };
 }
 function install(): void {
   recordStage("Read installation record");
   if (existsSync(join(projectRoot, ".git"))) {
-    requireNoPendingUpdate(join(gitCommonDirectory(), "harness-data"));
+    const common = gitCommonDirectory();
+    requireNoPendingUpdate(join(common, "harness-data"));
+    requireNoPendingRemoval(common);
   }
   const current = parseRecord();
   const nextVersion = version();
@@ -409,6 +425,7 @@ function otherInstalledWorktrees(paths: string[], nextVersion: string): string[]
 function update(): void {
   recordStage("Read installation record and compatibility policy");
   const common = gitCommonDirectory();
+  requireNoPendingRemoval(common);
   const data = join(common, "harness-data");
   requireNoPendingUpdate(data);
   const previous = parseRecord();
@@ -603,8 +620,89 @@ function update(): void {
   }
 }
 
-export function runInstaller(command: string | undefined): void {
+function requireNoPendingRemoval(common: string) {
+  if (pendingUninstall(common)) {
+    throw new Error("An uninstall is in progress or was interrupted. Run uninstall from the worktree where it started.");
+  }
+}
+
+function collectUninstallPlan(common: string, mode: RemovalMode) {
+  for (const path of [harnessTarget, recordPath]) {
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`Cannot read an installation record through a symbolic link: ${path}`);
+    }
+  }
+  const record = parseRecord();
+  if (!record) fail("No LoomForWork installation record was found.", "MISSING_RECORD");
+  const plan = planUninstall({
+    root: projectRoot, common, worktrees: worktreePaths(), mode, record, desired: desiredShared(),
+    legacyBaseline: !record.shared_hashes && record.harness_version === "0.1.0"
+      ? LEGACY_0_1_0_SHARED_HASHES : undefined,
+    hash, directoryHash, files,
+  });
+  let edits: ReturnType<typeof planSettingsEdits> = [];
+  if (plan.blocked.length === 0) {
+    try { edits = planSettingsEdits(projectRoot, plan); }
+    catch (error) { plan.blocked.push({ message: error instanceof Error ? error.message : String(error) }); }
+  }
+  return { plan, edits };
+}
+
+async function uninstall(dryRun: boolean): Promise<void> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    throw new Error("Run this command in an interactive terminal to select an uninstall mode.");
+  }
+  const common = gitCommonDirectory();
+  if (pendingUninstall(common)) {
+    if (dryRun) requireNoPendingRemoval(common);
+    const journal = readUninstallJournal(projectRoot, common);
+    const purging = journal.phase === "purging";
+    const action = purging ? "Finish permanent deletion?" : "Restore the interrupted uninstall?";
+    const token = purging ? "DELETE" : "y";
+    if (await confirmRemoval(`${action} [${token}] `, token)) {
+      const confirmed = readUninstallJournal(projectRoot, common);
+      if (JSON.stringify(confirmed) !== JSON.stringify(journal)) {
+        throw new Error("The recovery journal changed while you were confirming. Run uninstall again.");
+      }
+      recoverUninstall(common, confirmed);
+      console.log(purging ? "Permanent deletion completed." : "The interrupted uninstall was restored.");
+    } else console.log("Recovery cancelled.");
+    return;
+  }
+  const mode = await chooseRemovalMode();
+  if (mode === undefined) { console.log("Uninstall cancelled. No changes were made."); return; }
+  const { plan, edits } = collectUninstallPlan(common, mode);
+  const color = process.env.NO_COLOR === undefined;
+  console.log(renderUninstallPreview(plan, mode, projectRoot, process.stdout.columns, dryRun, color));
+  if (plan.blocked.length) {
+    process.exitCode = 1;
+    return;
+  }
+  if (dryRun) return;
+  const token = mode === 2 ? "DELETE" : "y";
+  const choices = mode === 2 ? "DELETE" : "y/n";
+  if (!await confirmRemoval(`Apply this uninstall plan? [${choices}] `, token)) {
+    console.log("Uninstall cancelled. No changes were made.");
+    return;
+  }
+  const confirmed = collectUninstallPlan(common, mode);
+  if (JSON.stringify(confirmed) !== JSON.stringify({ plan, edits })) {
+    throw new Error("The uninstall plan changed while you were confirming. Run uninstall again to review the new plan.");
+  }
+  applyUninstall(projectRoot, common, confirmed.plan, confirmed.edits);
+  console.log(plan.skipped.length
+    ? "Uninstall completed. See the skipped items above."
+    : "Uninstall completed.");
+}
+
+export async function runInstaller(command: string | undefined, options: string[] = []): Promise<void> {
+  if (command === "uninstall") {
+    if (options.length === 0) return uninstall(false);
+    if (options.length === 1 && options[0] === "--dry-run") return uninstall(true);
+    throw new Error("Usage: loomforwork uninstall [--dry-run]");
+  }
+  if (options.length) fail("Usage: loomforwork install | update | uninstall --dry-run", "INVALID_COMMAND");
   if (command === "install") install();
   else if (command === "update") update();
-  else fail("Usage: loomforwork install | update", "INVALID_COMMAND");
+  else fail("Usage: loomforwork install | update | uninstall --dry-run", "INVALID_COMMAND");
 }

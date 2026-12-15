@@ -1,6 +1,11 @@
 """Black-box installer checks against disposable local projects."""
 
+import errno
 import json
+import os
+import pty
+import select
+import time
 from contextlib import closing
 import hashlib
 import shutil
@@ -184,6 +189,356 @@ class InstallerTests(unittest.TestCase):
         expected_cwd = self.project.resolve() / "lfw"
         self.assertEqual(config.read_text().count(f'cwd = "{expected_cwd}"'), 2)
         self.assertTrue((self.project / ".git").is_dir())
+
+    def test_worktree_setup_updates_only_verified_mcp_baseline(self) -> None:
+        installed = self.install()
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        original = self.project
+        copied = original / "linked-worktree"
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                        "commit", "--allow-empty", "-m", "Initialize fixture"],
+                       cwd=original, check=True, capture_output=True)
+        subprocess.run(["git", "worktree", "add", "--detach", str(copied)],
+                       cwd=original, check=True, capture_output=True)
+        for name in ("AGENTS.md", ".gitignore", "package.json"):
+            shutil.copy2(original / name, copied / name)
+        for name in ("lfw", ".agents", ".codex"):
+            shutil.copytree(original / name, copied / name,
+                            ignore=shutil.ignore_patterns(".venv", "node_modules", "__pycache__"))
+        record = copied / "lfw/install.json"
+        config = copied / ".codex/config.toml"
+        before = json.loads(record.read_text())
+        self.project = copied
+        status, output = self.uninstall_preview(b"\r")
+        self.assertEqual(status, 1, output)
+
+        def configure():
+            return subprocess.run(["bun", "run", "worktree:setup"], cwd=copied, capture_output=True, text=True)
+
+        updated = configure()
+        self.assertEqual(updated.returncode, 0, updated.stderr)
+        after = json.loads(record.read_text())
+        new_hashes = after["shared_hashes"][".codex/config.toml"]
+        self.assertNotEqual(new_hashes, before["shared_hashes"][".codex/config.toml"])
+        before["shared_hashes"][".codex/config.toml"] = new_hashes
+        self.assertEqual(after, before)
+        self.assertEqual(config.read_text().count(f'cwd = "{copied.resolve()}/lfw"'), 2)
+        status, output = self.uninstall_preview(b"\r")
+        self.assertEqual(status, 0, output)
+
+        record_bytes = record.read_bytes()
+        verified_config = config.read_bytes()
+        config.write_text(config.read_text().replace("tool_timeout_sec = 30", "tool_timeout_sec = 31", 1))
+        config_bytes = config.read_bytes()
+        rejected = configure()
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("설정이 설치 기록과 다릅니다", rejected.stderr)
+        self.assertEqual(record.read_bytes(), record_bytes)
+        self.assertEqual(config.read_bytes(), config_bytes)
+
+        config.write_bytes(verified_config)
+        common_data = original / ".git/harness-data"
+        preserved = {path: path.read_bytes() for path in (
+            original / "lfw/install.json", original / ".codex/config.toml",
+            common_data / "state.db", common_data / "memorygraph.db",
+        )}
+        status, output = self.uninstall_preview(b"\x1b[A\r")
+        self.assertEqual(status, 1, output)
+        self.assertIn("LoomForWork is installed in another worktree", output)
+        status, output = self.run_uninstall(b"\r", b"y\r", confirmation_prompt=b"[y/n]")
+        self.assertEqual(status, 0, output)
+        self.assertFalse(record.exists())
+        self.assertEqual({path: path.read_bytes() for path in preserved}, preserved)
+
+    def uninstall_preview(self, keys: bytes) -> tuple[int, str]:
+        return self.run_uninstall(keys, preview=True, env={**os.environ, "NO_COLOR": "1"})
+
+    def run_uninstall(self, keys: bytes, confirmation: bytes = b"", *, preview=False,
+                      cli=CLI, confirmation_prompt=b" [", env=None) -> tuple[int, str]:
+        master, slave = pty.openpty()
+        try:
+            command = ["bun", str(cli), "uninstall"]
+            if preview:
+                command.append("--dry-run")
+            with subprocess.Popen(command, cwd=self.project, stdin=slave, stdout=slave, stderr=slave, env=env) as child:
+                os.close(slave)
+                slave = -1
+                output = bytearray()
+                deadline = time.monotonic() + 15
+                sent = False
+                confirmed = False
+                try:
+                    while time.monotonic() < deadline:
+                        if not select.select([master], [], [], 0.2)[0]:
+                            if child.poll() is not None:
+                                break
+                            continue
+                        try:
+                            chunk = os.read(master, 65536)
+                        except OSError as error:
+                            if error.errno != errno.EIO:
+                                raise
+                            break
+                        if not chunk:
+                            break
+                        output.extend(chunk)
+                        if not sent and b"loomforwork uninstall --dry-run" in output:
+                            os.write(master, keys)
+                            sent = True
+                        if confirmation and not confirmed and confirmation_prompt in output:
+                            os.write(master, confirmation)
+                            confirmed = True
+                    return child.wait(timeout=2), output.decode().replace("\r\n", "\n")
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+        finally:
+            os.close(master)
+            if slave >= 0:
+                os.close(slave)
+
+    def test_uninstall_menu_displays_labels_and_respects_no_color(self) -> None:
+        self.assertEqual(self.install().returncode, 0)
+        env = os.environ.copy()
+        env.pop("NO_COLOR", None)
+        status, output = self.run_uninstall(b"\x1b[B\x1b", preview=True, env=env)
+        self.assertEqual(status, 0, output)
+        self.assertIn("loomforwork / Uninstall", output)
+        self.assertIn("❯ Standard uninstall", output)
+        self.assertIn("❯ Force uninstall", output)
+        self.assertIn("Complete uninstall", output)
+        self.assertIn("\x1b[2m  Preserve shared data.\x1b[22m", output)
+        self.assertIn("↑↓ Navigate · Enter Select · Esc Cancel", output)
+        self.assertIn("loomforwork uninstall --dry-run", output)
+
+        env["NO_COLOR"] = "1"
+        status, output = self.run_uninstall(b"\x1b", preview=True, env=env)
+        self.assertEqual(status, 0, output)
+        self.assertIn("  Permanently delete this repository’s shared data.", output)
+        self.assertNotIn("\x1b[2m", output)
+
+    def test_uninstall_previews_modes_and_preserves_project(self) -> None:
+        installed = self.install()
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        status, output = self.uninstall_preview(b"\r")
+        self.assertEqual(status, 0, output)
+        self.assertIn("Standard uninstall preview", output)
+        notes = self.project / ".agents/skills/work-start/team-notes.md"
+        notes.write_text("User-owned")
+        lfw = self.project / "lfw"
+        cache = lfw / "src/harness/__pycache__"
+        cache.mkdir(parents=True, exist_ok=True)
+        cache.joinpath("state_store.cpython-311.pyc").write_bytes(b"generated bytecode")
+        cache.joinpath("state_store.cpython-311.opt-1.pyc").write_bytes(b"optimized bytecode")
+        cache.joinpath("user_tool.cpython-311.pyc").write_bytes(b"user bytecode")
+        cache.joinpath("notes.txt").write_text("User-owned cache folder file")
+        lfw.joinpath("vendor/.DS_Store").write_bytes(b"Finder metadata")
+        lfw.joinpath("runtime/selections").mkdir(parents=True, exist_ok=True)
+        package = self.project / "package.json"
+        config = json.loads(package.read_text())
+        config["scripts"]["console"] += " && echo user"
+        package.write_text(json.dumps(config))
+
+        def snapshot():
+            return {path.relative_to(self.project): hashlib.sha256(path.read_bytes()).digest()
+                    for path in self.project.rglob("*") if path.is_file() and not path.is_symlink()}
+
+        before = snapshot()
+        cancelled, output = self.uninstall_preview(b"\x1b")
+        self.assertEqual(cancelled, 0, output)
+        self.assertIn("Uninstall cancelled. No changes were made.", output)
+        normal, output = self.uninstall_preview(b"\r")
+        self.assertEqual(normal, 1, output)
+        self.assertIn("! LoomForWork cannot be uninstalled", output)
+        self.assertIn("The skill has changed since installation.", output)
+        self.assertNotIn("− Planned removals", output)
+        self.assertNotIn("✓ Preserved", output)
+        self.assertNotIn("○ Skipped", output)
+        force, output = self.uninstall_preview(b"\x1b[B\r")
+        self.assertEqual(force, 0, output)
+        self.assertIn("Force uninstall preview", output)
+        planned, preserved = output.split("\n✓ Preserved\n", 1)
+        self.assertIn("team-notes.md", preserved)
+        self.assertIn("To remove", planned)
+        self.assertIn("− Planned removals", planned)
+        self.assertIn("Directory cleanup (only if empty)", planned)
+        self.assertIn("…", planned)
+        self.assertNotIn("state_store.cpython-311.pyc", preserved)
+        self.assertNotIn("state_store.cpython-311.opt-1.pyc", preserved)
+        self.assertNotIn("lfw/vendor/.DS_Store", preserved)
+        self.assertIn("user_tool.cpython-311.pyc", preserved)
+        self.assertIn("__pycache__/notes.txt", preserved)
+        self.assertIn("scripts.console", output)
+        self.assertIn("This script will be kept.", output)
+        self.assertIn(".venv/", planned)
+
+        purge, output = self.uninstall_preview(b"\x1b[A\r")
+        self.assertEqual(purge, 0, output)
+        self.assertIn("Complete uninstall preview", output)
+        self.assertIn(".git/harness-data", output)
+        self.assertIn("Shared data cannot be recovered after permanent deletion.", output)
+        self.assertEqual(snapshot(), before)
+
+        selection = lfw / "runtime/selections/user-selection.json"
+        selection.write_text("{}")
+        force, output = self.uninstall_preview(b"\x1b[B\r")
+        self.assertEqual(force, 0, output)
+        self.assertIn("lfw/runtime/selections/user-selection.json", output.split("\n✓ Preserved\n", 1)[1])
+
+        mcp_config = self.project / ".codex/config.toml"
+        original_mcp = mcp_config.read_text()
+        mcp_config.write_text(original_mcp.replace("[mcp_servers.harness-state]", "[mcp_servers.renamed]"))
+        before = snapshot()
+        force, output = self.uninstall_preview(b"\x1b[B\r")
+        self.assertEqual(force, 1, output)
+        self.assertIn(".codex/config.toml renamed", output)
+        self.assertIn("This MCP server still references lfw/, which is scheduled for removal.", output)
+        self.assertEqual(snapshot(), before)
+        mcp_config.write_text(original_mcp)
+
+        database = self.project / ".git/harness-data/state.db"
+        with closing(sqlite3.connect(database)) as connection, connection:
+            version = connection.execute("PRAGMA user_version").fetchone()
+            self.assertIsNotNone(version)
+            purge, output = self.uninstall_preview(b"\x1b[A\r")
+            self.assertEqual(purge, 1, output)
+            self.assertIn("close the processes using the shared databases", output)
+            connection.execute(
+                "INSERT INTO work_items (id,title,kind,goal,created_at,updated_at) "
+                "VALUES ('WI-preview','preview','verification','preview','now','now')"
+            )
+            connection.execute(
+                "INSERT INTO runs (id,work_item_id,started_at) VALUES ('RUN-preview','WI-preview','now')"
+            )
+        before = snapshot()
+        purge, output = self.uninstall_preview(b"\x1b[A\r")
+        self.assertEqual(purge, 1, output)
+        self.assertIn("Active runs", output)
+        self.assertIn("└── RUN-preview", output)
+        self.assertEqual(snapshot(), before)
+
+        hooks = self.project / ".codex/hooks.json"
+        config = json.loads(hooks.read_text())
+        command = config["hooks"]["UserPromptSubmit"][0]["hooks"][0]
+        command["command"] = "echo user && " + command["command"]
+        hooks.write_text(json.dumps(config))
+        before = snapshot()
+        force, output = self.uninstall_preview(b"\x1b[B\r")
+        self.assertEqual(force, 1, output)
+        self.assertIn("This hook mixes LoomForWork and user commands that cannot be separated safely.", output)
+        result = subprocess.run(["bun", str(CLI), "uninstall", "--dry-run"], cwd=self.project,
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("interactive terminal", result.stderr)
+        self.assertEqual(snapshot(), before)
+
+    def test_confirmed_uninstall_applies_each_mode(self) -> None:
+        parent = self.project
+        for name, keys, confirmation in (
+            ("normal", b"\r", b"y\r"),
+            ("force", b"\x1b[B\r", b"y\r"),
+            ("data", b"\x1b[A\r", b"DELETE\r"),
+        ):
+            with self.subTest(mode=name):
+                self.project = parent / name
+                self.project.mkdir()
+                settings = self.project / ".codex"
+                settings.mkdir()
+                (settings / "config.toml").write_text(
+                    '# User-owned\n[mcp_servers.custom]\ncommand = "echo"\n'
+                )
+                (settings / "hooks.json").write_text(json.dumps({
+                    "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "echo user"}]}]}
+                }))
+                self.assertEqual(self.install().returncode, 0)
+                # A user table after the removable MCP tables must survive unchanged.
+                with (settings / "config.toml").open("a") as config:
+                    config.write('\n# Keep this comment\n[mcp_servers.later]\ncommand = "echo"\n')
+                custom = self.project / "lfw/custom.txt"
+                custom.write_text("user-owned")
+                state = self.project / ".git/harness-data/state.db"
+                old_db = state.read_bytes()
+                if name == "force":
+                    (self.project / "lfw/bin/harness-stop").write_text("local change")
+                    package = self.project / "package.json"
+                    data = json.loads(package.read_text())
+                    data["scripts"]["console"] += " && echo user"
+                    package.write_text(json.dumps(data))
+                    for rejected in (b"n\r", b"Y\r", b"yes\r", b" y \r", b"\r"):
+                        status, output = self.run_uninstall(keys, rejected, confirmation_prompt=b"[y/n]")
+                        self.assertEqual(status, 0, output)
+                        self.assertIn("Uninstall cancelled.", output)
+                        self.assertTrue((self.project / "lfw/install.json").exists())
+                status, output = self.run_uninstall(keys, confirmation, confirmation_prompt=(
+                    b"[DELETE]" if name == "data" else b"[y/n]"
+                ))
+                self.assertEqual(status, 0, output)
+                self.assertIn("Uninstall completed.", output)
+                self.assertFalse((self.project / "lfw/install.json").exists())
+                self.assertFalse((self.project / "lfw/bin/harness-stop").exists())
+                self.assertEqual(custom.read_text(), "user-owned")
+                text = (settings / "config.toml").read_text()
+                self.assertIn("# Keep this comment", text)
+                self.assertEqual(set(tomllib.loads(text)["mcp_servers"]), {"custom", "later"})
+                hooks = json.loads((settings / "hooks.json").read_text())["hooks"]
+                self.assertEqual(hooks["UserPromptSubmit"], [{"hooks": [{"type": "command", "command": "echo user"}]}])
+                if name == "data":
+                    self.assertFalse(state.parent.exists())
+                else:
+                    self.assertEqual(state.read_bytes(), old_db)
+                self.assertFalse(list(self.project.glob(".lfw-uninstall-backup-*")))
+                self.assertFalse((self.project / ".git/lfw-uninstall-pending").exists())
+
+    def test_uninstall_recovers_before_and_after_permanent_deletion(self) -> None:
+        installed = self.install()
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        fixture = self.project / "uninstall-fixture"
+        fixture.mkdir()
+        for name in ("lfw", "node_modules", "package.json", "AGENTS.md"):
+            (fixture / name).symlink_to(SOURCE / name)
+        shutil.copytree(SOURCE / "installer", fixture / "installer")
+        transaction = fixture / "installer/uninstall-transaction.ts"
+        fixture_cli = fixture / "installer/cli.ts"
+        original = transaction.read_text()
+        pending = self.project / ".git/lfw-uninstall-pending"
+        state = self.project / ".git/harness-data/state.db"
+        install_record = self.project / "lfw/install.json"
+        hooks = self.project / ".codex/hooks.json"
+        tracked = {path: path.read_bytes() for path in (state, install_record, hooks)}
+
+        edit_anchor = "if (edit) renameSync(replacement, target);"
+        self.assertIn(edit_anchor, original)
+        transaction.write_text(original.replace(edit_anchor, edit_anchor + '\n      throw new Error("injected");'))
+        status, output = self.run_uninstall(b"\r", b"y\r", cli=fixture_cli, confirmation_prompt=b"[y/n]")
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("The original files and settings were restored.", output)
+        self.assertFalse(pending.exists())
+        self.assertEqual({path: path.read_bytes() for path in tracked}, tracked)
+
+        transaction.write_text(original.replace(edit_anchor, edit_anchor + '\n      process.kill(process.pid, "SIGKILL");'))
+        status, output = self.run_uninstall(b"\r", b"y\r", cli=fixture_cli, confirmation_prompt=b"[y/n]")
+        self.assertNotEqual(status, 0, output)
+        self.assertEqual(json.loads((pending / "journal.json").read_text())["phase"], "applying")
+        status, output = self.run_uninstall(b"", b"y\r", confirmation_prompt=b"[y]")
+        self.assertEqual(status, 0, output)
+        self.assertIn("The interrupted uninstall was restored.", output)
+        self.assertEqual({path: path.read_bytes() for path in tracked}, tracked)
+
+        purge_anchor = "    committed = true;\n    finish(common, journal);"
+        self.assertIn(purge_anchor, original)
+        interrupted_purge = '    committed = true;\n    process.kill(process.pid, "SIGKILL");'
+        transaction.write_text(original.replace(purge_anchor, interrupted_purge))
+        status, output = self.run_uninstall(b"\x1b[A\r", b"DELETE\r", cli=fixture_cli,
+                                            confirmation_prompt=b"[DELETE]")
+        self.assertNotEqual(status, 0, output)
+        self.assertFalse(state.parent.exists())
+        self.assertTrue((pending / "shared-data/state.db").exists())
+        self.assertEqual(json.loads((pending / "journal.json").read_text())["phase"], "purging")
+        status, output = self.run_uninstall(b"", b"DELETE\r", confirmation_prompt=b"[DELETE]")
+        self.assertEqual(status, 0, output)
+        self.assertIn("Permanent deletion completed.", output)
+        self.assertFalse(pending.exists())
+        self.assertFalse(list(self.project.glob(".lfw-uninstall-backup-*")))
 
     def test_update_checks_legacy_schema_before_publishing(self) -> None:
         first = self.install()
