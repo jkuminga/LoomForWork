@@ -4,6 +4,10 @@ npm 릴리스별 변경 사항을 최신 버전부터 기록한다. 새 변경�
 
 ## 미배포
 
+#### `c8c3997` — `docs: preserve project guidance and autorun verification` (2026-12-22)
+
+- 수동·자동 작업의 완료 조건 변경 지침과 기존 배포 기록을 보존하고, 오토런 최소 실행 검증 및 작업 시작 흐름 그림을 기록했다.
+
 #### `9ea519f` — `feat: implement autorun sessions and recovery` (2026-12-22)
 
 - 오토런 세션을 웹 콘솔에서 생성·중지·재개·종료하고, WI를 순서대로 자동 실행하도록 구현했다. Draft 구체화, Codex 대화 재개, 중단 복구, 최종 검토와 자동 완료, 세션 PR 게시·재시도를 포함한다.

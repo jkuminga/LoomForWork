@@ -7,6 +7,17 @@ description: 사용자 요청을 기존 WorkItem에 연결하거나 새 WorkItem
 
 `<work-selection-context>`와 현재 사용자 요청을 함께 사용한다. 이 절차는 메인 Codex가 직접 수행한다.
 
+## 오토런 `a/ WI_ID`
+
+UPS 패킷의 `selection_status`가 `auto_run`이면 이 절에서 WI를 준비한 뒤 공통 6·7단계로 이동한다. 패킷이 없거나 UPS가 요청을 거절하면 Run을 시작하지 않는다.
+
+1. `auto_run_request`(워커가 배정하고 UPS가 현재 턴에 연결한 실행 요청)의 `kind`와 `work_item_id`를 읽는다. `get_work_context(work_item_id)`로 WI의 목표·사용자 메모·완료 조건·최근 Run·`next_action`(다음 행동)을 확인한다.
+   - `kind=work`이고 `is_draft=true`이면 먼저 목표와 사용자 메모, 필요한 프로젝트 자료를 읽는다. 범위에 맞는 AC, 다음 행동, 우선순위와 필요한 Feature를 정한다. `refine_draft_work_item(..., auto_run_request_id=auto_run_request.id)`를 호출하여 원자적으로 ready로 구체화한다. 성공하면 **같은 턴에서** `get_work_context(work_item_id)`를 다시 호출한다.
+   - 중요한 사용자 결정이 필요하거나 구체화할 수 없는 경우, 첫 Run을 열기 전에 `pause_auto_run_before_work(work_item_id, auto_run_request_id, reason)`에 구체적인 질문이나 실패 사유를 저장하고 턴을 종료한다. 구체화 도구 호출이 실패해도 동일하게 처리한다. 워커가 프로세스 종료를 확인하고 세션을 paused로 마감한다.
+   - 이미 ready로 구체화된 WI는 저장된 AC와 next_action을 사용한다.
+2. WI 준비가 끝나면 **6. 과거 도구 기록 복구**로 이동한다. 1~5단계의 수동 선택 절차는 건너뛴다.
+
+
 ## 1. 입구 확인
 
 상태 패킷이 없으면 요청의 성격만 분류한다. 단순 질의는 답할 수 있지만 프로젝트 작업은 변경하지 않고 다음과 같이 알린다.
@@ -91,7 +102,7 @@ description: 사용자 요청을 기존 WorkItem에 연결하거나 새 WorkItem
 - 각 Run에 `recover_review_plan(work_item_id, run_id)`을 호출한다. 정상 Review Plan JSON이 있으면 도구가 이미 저장된 Artifact·Evidence를 재사용하고 누락분만 적용하며, 완료된 EVT(도구 사용 기록)의 요약을 제거한다.
 - 결과의 `recovery_status`가 `plan_missing`이거나 손상된 JSON 오류가 나면 `get_run_review_context(run_id)`의 EVT·Artifact·Evidence·AC(완료 조건)와 현재 대화 맥락을 비교한다. 저장된 Artifact가 없는 것만으로 제외 대상이었다고 추측하지 않는다. 확신한 항목만 `apply_unplanned_review_recovery(work_item_id, run_id, decisions)`에 전달한다. `decisions`는 `save_review_plan`의 이벤트 판단 형식을 따른다. 손상된 JSON은 그대로 보존한다.
 - 필요한 A/E 저장 또는 검토 완료 처리에 수정 가능한 오류가 있으면 원인을 고친 뒤 누락분만 최대 1회 재시도한다. 과거 도구 실행을 재현하거나 추가 복구 Run을 만들지 않는다.
-- 미검토 항목이 남으면 Run·EVT ID와 실패 이유를 알리고 새 `start_work()`를 호출하지 않는다. 맥락 부족으로 판단 불가능한 경우에는 해당 EVT의 폐기 여부를 묻는다. 명시 승인 없는 폐기는 수행하지 않으며, 구체적인 폐기 도구와 재개 구조는 후속 WI `WI-039899c092c9`의 범위다.
+- 미검토 항목이 남으면 Run·EVT ID와 실패 이유를 알리고 새 `start_work()`를 호출하지 않는다. 맥락 부족으로 판단 불가능한 경우에는 해당 EVT의 폐기 여부를 묻는다. 오토런에서는 사용자 결정이 필요하거나 복구가 완료되지 않으면 `pause_auto_run_before_work(work_item_id, auto_run_request_id, reason)`에 Run·EVT ID와 사유를 기록하고 턴을 종료한다. 명시 승인 없는 폐기는 수행하지 않으며, 구체적인 폐기 도구와 재개 구조는 후속 WI `WI-039899c092c9`의 범위다.
 
 복구에는 위 MCP 도구만 사용한다. 종료된 Run에 쓰는 내부 DB 함수는 직접 호출하지 않는다. 모든 대상 Run의 미검토 기록이 처리되면 다음 단계로 간다.
 
@@ -101,6 +112,11 @@ description: 사용자 요청을 기존 WorkItem에 연결하거나 새 WorkItem
 2. `goal`, `next_action`, Acceptance Criteria, 최근 Run, 활성 상태를 확인하고 낡은 계획만 필요한 범위에서 정리한다.
 3. 이번 실행을 설명하는 짧은 자연어 문장 `intent`를 만든다.
 4. 장기 기억 검색용 핵심어 2~5개를 공백으로 구분한 `recall_query`를 만든다.
-5. `start_work(work_item_id, intent, recall_query)`를 호출한다.
+5. 수동 요청은 `start_work(work_item_id, intent, recall_query)`를 호출한다. 오토런은 UPS 패킷의 정확한 `auto_run_request.id`를 `auto_run_request_id`로 추가 전달한다.
+
+오토런 Run 시작과 Runtime Binding(현재 Codex 턴과 Run의 연결)이 확인되면 다음 실행 종류에 따라 작업하고 공통 `$work-finish`로 마감한다.
+
+- `kind=work`이면 일반 작업을 수행한다. WI 변경의 커밋과 WI 완료는 최종 검토를 통과한 뒤 워커가 처리한다.
+- `kind=final_check`이면 검토만 한다. `get_work_context`에서 AC를, `get_run_review_context`에서 앞선 일반 Run의 Evidence를 읽고, 일반 Run의 결과 및 실제 파일과 차이를 대조한다. 필요하면 기존 테스트를 다시 실행한다. 구현, AC, 기존 Evidence를 변경하지 않는다. 승인하면 공통 `finish_work`에 `outcome="progressed", final_check_approved=true`를 전달하고 판단 근거를 summary에 남긴다. 미충족 조건이나 근거 부족을 발견하면 `outcome="retry_needed"`로 마감하고 구체적인 사유와 다음 행동을 기록한다. 검토 완료 후 WI 종료는 워커가 수행한다.
 
 WorkItem 선택을 위한 최소 조회는 허용된다. 실제 프로젝트 변경은 `start_work()` 성공과 PostToolUse의 Runtime Binding 생성 결과를 받은 뒤 시작한다. 실패하거나 Hook이 중단 경고를 주면 프로젝트를 변경하지 않는다.

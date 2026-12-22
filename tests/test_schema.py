@@ -32,7 +32,7 @@ class StateStoreSchemaTests(unittest.TestCase):
             (work_item_id, status, next_action),
         )
 
-    def test_schema_builds_the_ten_state_store_tables(self) -> None:
+    def test_schema_builds_the_state_store_tables(self) -> None:
         database = self.open_database()
 
         table_names = {
@@ -59,6 +59,9 @@ class StateStoreSchemaTests(unittest.TestCase):
                 "state_events",
                 "memory_candidates",
                 "work_item_memos",
+                "auto_run_sessions",
+                "auto_run_session_items",
+                "auto_run_execution_requests",
             },
         )
 

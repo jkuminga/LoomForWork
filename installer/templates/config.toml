@@ -1,4 +1,5 @@
 [mcp_servers.harness-state]
+env_vars = ["HARNESS_STATE_DB", "HARNESS_STATE_DATABASE", "HARNESS_AUTO_RUN_REQUEST_ID"]
 command = "uv"
 args = ["run", "python", "-m", "src.harness.mcp_server"]
 cwd = "__LFW_CWD__"
@@ -8,7 +9,7 @@ tool_timeout_sec = 30
 enabled_tools = [
   "get_project_status", "list_features", "search_work_items", "get_work_context",
   "get_postflight_status", "create_feature", "update_feature", "create_work_item",
-  "create_ready_work_item", "create_draft_work_item", "refine_draft_work_item",
+  "create_ready_work_item", "create_draft_work_item", "refine_draft_work_item", "pause_auto_run_before_work",
   "revise_work_item", "change_work_item_state", "manage_criterion", "start_work",
   "resolve_artifact", "verify_criterion", "finish_work", "close_work_item",
   "recover_abandoned_work", "create_memory_candidate", "list_memory_candidates",
