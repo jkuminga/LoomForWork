@@ -24,8 +24,14 @@ type Migration = {
   scripts: Partial<Record<DatabaseName, string>>;
 };
 
-// Future releases register their source fingerprints and SQL migration files here.
-const migrations: Record<string, Migration> = {};
+const autoRunMigration: Migration = {
+  from: baseline,
+  scripts: { "state.db": "./migrations/auto-run.sql" },
+};
+const migrations: Record<string, Migration> = {
+  "0.1.0": autoRunMigration,
+  "0.2.0": autoRunMigration,
+};
 
 const schemaQuery = `
   SELECT type,name,tbl_name,sql FROM sqlite_schema

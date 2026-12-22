@@ -1,0 +1,13 @@
+.auto-run-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
+.auto-run-panel { padding: 1.25rem; border: 1px solid #dbe2eb; border-radius: 12px; background: #fff; min-width: 0; }
+.auto-run-panel h2, .auto-run-panel h3 { margin: 0 0 .75rem; }
+.auto-run-panel fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+.auto-run-panel legend { font-weight: 650; margin-bottom: .5rem; }
+.auto-run-panel label, .auto-run-panel li { display: block; margin: .5rem 0; }
+.auto-run-panel ol > li { display: list-item; padding-left: .25rem; }
+.auto-run-panel input[type="text"], .auto-run-panel select { width: 100%; padding: .45rem; border: 1px solid #bcc8d8; border-radius: 6px; }
+.auto-run-panel .secondary-button { margin: .25rem .25rem .25rem 0; }
+.auto-run-panel small { color: #53657a; overflow-wrap: anywhere; }
+.auto-run-panel [role="alert"] { color: #a22424; overflow-wrap: anywhere; }
+.auto-run-panel ul { padding-left: 1.4rem; }
+@media (max-width: 900px) { .auto-run-grid { grid-template-columns: 1fr; } }

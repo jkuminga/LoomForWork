@@ -14,6 +14,8 @@
     <link rel="stylesheet" href="/static/styles.css?v=feature-picker-scroll-1" />
     <link rel="stylesheet" href="/static/features.css?v=feature-linked-draft-1" />
     <script src="/static/app.js?v=feature-linked-draft-1" defer></script>
+    <script src="/static/auto-run.js?v=1" defer></script>
+    <link rel="stylesheet" href="/static/auto-run.css?v=1" />
     <script src="/static/selection-picker.js?v=2" defer></script>
     <link rel="stylesheet" href="/static/selection-picker.css?v=3" />
     <script src="/static/features.js?v=feature-linked-draft-1" defer></script>
@@ -35,6 +37,7 @@
           <a class="active" id="nav-overview" href="#overview" aria-label="Overview" title="Overview" aria-current="page"><span>◫</span>Overview</a>
           <a id="nav-features" href="#features" aria-label="Features" title="Features"><span>◇</span>Features</a>
           <a id="nav-work-items" href="#work-items" aria-label="Work Items" title="Work Items"><span>≡</span>Work Items</a>
+          <a id="nav-auto-run" href="#auto-run" aria-label="오토런" title="오토런"><span>▶</span>오토런</a>
           <a id="nav-runs" href="#runs" aria-label="Runs" title="Runs"><span>▷</span>Runs</a>
           <a id="nav-memory-graph" href="#memory-graph" aria-label="MemoryGraph" title="MemoryGraph"><span>⌘</span>MemoryGraph</a>
           <a id="nav-activity-timeline" href="#activity-timeline" aria-label="Activity Timeline" title="Activity Timeline"><span>◷</span>Activity Timeline</a>
@@ -88,6 +91,29 @@
             </div>
           </div>
         </header>
+
+        <main class="overview-workspace hidden" id="auto-run-view">
+          <div class="auto-run-grid">
+            <section class="auto-run-panel">
+              <h2>새 세션</h2>
+              <form id="auto-run-form">
+                <fieldset>
+                  <legend>작업 항목</legend>
+                  <div id="auto-run-options"></div>
+                </fieldset>
+                <h3>실행 순서 및 모델</h3>
+                <ol id="auto-run-order"></ol>
+                <button type="submit" class="primary-button" id="auto-run-start" disabled>자동 실행 시작</button>
+                <p id="auto-run-error" role="alert"></p>
+              </form>
+            </section>
+            <section class="auto-run-panel" aria-label="오토런 세션">
+              <h2>세션</h2>
+              <div id="auto-run-sessions"></div>
+              <div id="auto-run-detail"></div>
+            </section>
+          </div>
+        </main>
 
         <main class="overview-workspace hidden" id="activity-timeline-view">
           <p class="timeline-coming-soon">추후 추가될 기능입니다.</p>

@@ -185,7 +185,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(config.read_text().count(f'cwd = "{expected_cwd}"'), 2)
         self.assertTrue((self.project / ".git").is_dir())
 
-    def test_update_checks_legacy_schema_before_publishing(self) -> None:
+    def test_update_checks_schema_before_publishing(self) -> None:
         first = self.install()
         self.assertEqual(first.returncode, 0, first.stderr)
         data = self.project / ".git" / "harness-data"
@@ -208,14 +208,14 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("invalid schema manifest", result.stderr)
         self.assertEqual(record.read_bytes(), old_record)
 
-        manifest.unlink()
+        manifest.write_bytes(expected)
         database = data / "state.db"
         with closing(sqlite3.connect(database)) as connection, connection:
             connection.execute("CREATE TABLE user_schema_change (id INTEGER)")
         result = subprocess.run(["bun", str(updated_cli), "update"], cwd=self.project, capture_output=True, text=True)
         self.assertIn("schema definitions differ", result.stderr)
         self.assertEqual(record.read_bytes(), old_record)
-        self.assertFalse(manifest.exists())
+        self.assertEqual(manifest.read_bytes(), expected)
 
         with closing(sqlite3.connect(database)) as connection, connection:
             connection.execute("DROP TABLE user_schema_change")
@@ -263,11 +263,17 @@ class InstallerTests(unittest.TestCase):
         (package / "lfw" / "schema-fingerprints.json").write_text(json.dumps(target))
         (updated_cli.parent / "migration-test.sql").write_text(statement)
         implementation = updated_cli.parent / "database-update.ts"
-        implementation.write_text(implementation.read_text().replace(
-            "const migrations: Record<string, Migration> = {};",
-            'const migrations: Record<string, Migration> = {"0.2.0": {from: baseline, scripts: '
-            '{"state.db": "./migration-test.sql", "memorygraph.db": "./migration-test.sql"}}};',
-        ))
+        previous_schemas = json.dumps(json.loads(before)["databases"])
+        implementation_text = implementation.read_text()
+        start = implementation_text.index("const migrations:")
+        end = implementation_text.index("\n};", start) + len("\n};")
+        implementation.write_text(
+            implementation_text[:start]
+            + 'const migrations: Record<string, Migration> = {"0.2.0": {from: '
+            + previous_schemas
+            + ', scripts: {"state.db": "./migration-test.sql", "memorygraph.db": "./migration-test.sql"}}};'
+            + implementation_text[end:]
+        )
         main = updated_cli.parent / "main.ts"
         original = main.read_text()
 

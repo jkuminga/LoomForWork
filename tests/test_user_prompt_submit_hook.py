@@ -5,7 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from src.harness import runtime_binding, state_store, work_item_picker
+from src.harness import auto_run, runtime_binding, state_store, work_item_picker
 from src.harness.hooks import user_prompt_submit
 
 
@@ -36,6 +36,64 @@ class UserPromptSubmitHookTests(unittest.TestCase):
             output = user_prompt_submit.dispatch_user_prompt_submit(self.event("일반 질문"), database_path=self.database_path)
         self.assertEqual(output, {"continue": True})
         list_ready.assert_not_called()
+
+    def test_auto_run_claim_is_scoped_and_run_link_rolls_back_together(self) -> None:
+        item = self.create_ready_work_item()
+        session_id = auto_run.create_session(self.database_path, item["id"], "test-model", self.root)
+        with state_store._transaction(self.database_path) as db:
+            db.execute(
+                """
+                INSERT INTO auto_run_execution_requests
+                  (id, session_id, work_item_id, kind, status, created_at)
+                VALUES ('assigned-request', ?, ?, 'work', 'pending', ?)
+                """,
+                (session_id, item["id"], state_store._utc_now()),
+            )
+        event = self.event(f"a/ {item['id']}") | {"cwd": str(self.root)}
+
+        with patch.dict("os.environ", {auto_run.REQUEST_ENV: ""}):
+            result = user_prompt_submit.dispatch_user_prompt_submit(event, database_path=self.database_path)
+            self.assertEqual(result["decision"], "block")
+
+        with patch.dict("os.environ", {auto_run.REQUEST_ENV: "assigned-request"}):
+            def submit(**updates):
+                return user_prompt_submit.dispatch_user_prompt_submit(
+                    event | updates, database_path=self.database_path,
+                )
+
+            self.assertEqual(submit(prompt="a/ WI-other")["decision"], "block")
+            self.assertEqual(submit(cwd=str(self.root / "other"))["decision"], "block")
+            claimed = submit()
+            self.assertIn("assigned-request", claimed["hookSpecificOutput"]["additionalContext"])
+            self.assertEqual(submit(), claimed)
+            self.assertEqual(submit(turn_id="other-turn")["decision"], "block")
+
+        def start():
+            return state_store.start_run(
+                item["id"], intent="Verify auto-run linking", recall_query="auto run",
+                actor="test", auto_run_request_id="assigned-request", database_path=self.database_path,
+            )
+
+        with state_store._transaction(self.database_path) as db:
+            db.execute(
+                """
+                CREATE TRIGGER reject_run_link BEFORE UPDATE OF run_id ON auto_run_execution_requests
+                BEGIN SELECT RAISE(ABORT, 'test link failure'); END
+                """
+            )
+        with self.assertRaisesRegex(state_store.StateStoreError, "test link failure"):
+            start()
+        with state_store._transaction(self.database_path) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT status FROM work_items").fetchone()[0], "ready")
+            db.execute("DROP TRIGGER reject_run_link")
+
+        run = start()
+        with state_store._transaction(self.database_path) as db:
+            self.assertEqual(db.execute("SELECT run_id FROM auto_run_execution_requests").fetchone()[0], run["id"])
+            self.assertEqual(db.execute("SELECT last_run_id FROM auto_run_session_items").fetchone()[0], run["id"])
+        with self.assertRaises(state_store.ConflictError):
+            start()
 
     def test_work_prefix_is_case_insensitive(self) -> None:
         self.assertEqual(user_prompt_submit.strip_work_prefix("w/ 로그인 구현"), "로그인 구현")

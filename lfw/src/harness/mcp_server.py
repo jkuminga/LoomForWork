@@ -298,22 +298,36 @@ def create_server(
         next_action: str,
         acceptance_criteria: list[str],
         feature_id: str | None = None,
+        auto_run_request_id: str | None = None,
     ) -> dict[str, Any]:
         """Persist Codex's executable plan for one selected Draft WorkItem.
 
-        This is not a web-console action. Call it only after a user selected a
-        Draft through ``w/`` and Codex has decided its next action and outcome
-        focused Acceptance Criteria. On success it makes the WorkItem ready.
+        Use after selection through w/ or a claimed a/ request, after deciding
+        the next action and outcome-focused Acceptance Criteria. For a/ pass the
+        exact auto_run_request_id from UPS. On success the WorkItem becomes ready.
         """
 
+        worker_request = os.environ.get("HARNESS_AUTO_RUN_REQUEST_ID") or None
+        if auto_run_request_id != worker_request:
+            raise state_store.ConflictError("refinement requires the request ID assigned to this Codex process")
         return state_store.refine_draft_work_item(
             work_item_id,
             priority=priority,
             next_action=next_action,
             acceptance_criteria=acceptance_criteria,
             feature_id=feature_id,
+            auto_run_request_id=worker_request,
             actor="codex",
             database_path=database_path,
+        )
+
+    @server.tool(name="pause_auto_run_before_work")
+    def pause_auto_run_before_work(work_item_id: str, auto_run_request_id: str, reason: str) -> dict[str, Any]:
+        """Record a concrete Draft refinement or prior Run recovery blocker before opening any Run."""
+        if auto_run_request_id != os.environ.get("HARNESS_AUTO_RUN_REQUEST_ID"):
+            raise state_store.ConflictError("pause requires the request ID assigned to this Codex process")
+        return state_store.pause_auto_run_before_work(
+            work_item_id, auto_run_request_id, reason, database_path=database_path,
         )
 
     @server.tool(name="revise_work_item")
@@ -438,6 +452,8 @@ def create_server(
         and Evidence before changing the WorkItem to done.
         """
 
+        if os.environ.get("HARNESS_AUTO_RUN_REQUEST_ID"):
+            raise state_store.ConflictError("Auto-run WorkItems are closed by the worker after final check approval")
         return state_store.close_work_item(
             work_item_id,
             actor="codex",
@@ -451,6 +467,7 @@ def create_server(
         intent: str,
         recall_query: str,
         trace_ref: str | None = None,
+        auto_run_request_id: str | None = None,
     ) -> dict[str, Any]:
         """Start one ready WorkItem and create its single active Run.
 
@@ -458,14 +475,19 @@ def create_server(
         and Acceptance Criteria. ``intent`` is a short natural-language summary
         of this Run. ``recall_query`` is two to five space-separated search
         keywords chosen by Codex; the Hook uses it without inferring keywords.
-        A WorkItem cannot have two active Runs.
+        A WorkItem cannot have two active Runs. For a worker-assigned a/ turn,
+        pass auto_run_request_id from the UPS context.
         """
 
+        worker_request = os.environ.get("HARNESS_AUTO_RUN_REQUEST_ID") or None
+        if auto_run_request_id != worker_request:
+            raise state_store.ConflictError("start_work requires the request ID assigned to this Codex process")
         return state_store.start_run(
             work_item_id,
             intent=intent,
             recall_query=recall_query,
             trace_ref=trace_ref,
+            auto_run_request_id=worker_request,
             actor="codex",
             database_path=database_path,
         )
@@ -640,6 +662,7 @@ def create_server(
         next_action: str | None = None,
         block_reason: str | None = None,
         termination_reason: str | None = None,
+        final_check_approved: bool = False,
     ) -> dict[str, Any]:
         """Atomically finish a Run and move its WorkItem to the matching state.
 
@@ -649,6 +672,8 @@ def create_server(
         provide a concrete next_action. retry_needed means failed/ready; blocked
         means interrupted/blocked; interrupted means interrupted/ready; cancelled
         closes both. Non-successful Runs need a termination reason.
+        Set final_check_approved=true only for a final_check Run whose review
+        approved completion. Record review rejection using retry_needed.
         """
 
         mapping = {
@@ -673,6 +698,7 @@ def create_server(
             next_action=next_action,
             block_reason=block_reason,
             completion_recommended=completion_recommended,
+            final_check_approved=final_check_approved,
             database_path=database_path,
         )
 

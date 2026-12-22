@@ -13,7 +13,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import shared_paths, state_store
+from .. import auto_run, shared_paths, state_store
+from .auto_run_api import create_router as create_auto_run_router
 from .features_api import create_router as create_features_router
 from .overview_api import create_router as create_overview_router
 from .memory_graph_api import create_router as create_memory_graph_router
@@ -49,6 +50,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         state_store.initialize_database(selected_database)
+        auto_run.reconcile_worker_exit(selected_database)
         application.state.database_path = selected_database
         yield
 
@@ -60,7 +62,9 @@ def create_app(
     )
     application.state.database_path = selected_database
     application.state.project_name = project_name
+    application.state.project_root = Path(project_root or shared_paths.PROJECT_ROOT).resolve()
     application.state.memory_database_path = Path(memory_database_path or os.environ.get("HARNESS_MEMORY_DB_PATH") or selected_database.with_name("memorygraph.db"))
+    application.include_router(create_auto_run_router())
     application.include_router(create_memory_graph_router())
     application.include_router(create_features_router())
     application.include_router(create_router())
