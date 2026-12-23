@@ -719,8 +719,8 @@ legend { width: 100%; margin-bottom: 8px; color: var(--ink-soft); font: 700 calc
 .feature-picker-control #open-feature-picker, .feature-picker-control #open-edit-feature-picker { flex: 0 0 auto; white-space: nowrap; }
 .feature-picker-backdrop { z-index: 110; }
 .feature-picker-modal { width: min(560px, 100%); }
-.feature-picker-list { min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 12px; padding: 18px 22px; }
-.feature-picker-list .feature-picker-card { width: 100%; min-height: 0; padding: 14px 16px; }
+.feature-picker-list { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px 22px; }
+.feature-picker-list .feature-picker-card { flex: 0 0 auto; width: 100%; min-height: 0; padding: 14px 16px; }
 .feature-picker-card.is-selected { border-color: var(--forest-mid); box-shadow: 0 0 0 2px var(--forest-pale); }
 .feature-picker-goal { display: block; margin-top: 9px; color: var(--ink-soft); font-size: calc(12px * var(--font-scale)); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .feature-picker-card .feature-card-summary { margin-top: 13px; }

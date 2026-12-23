@@ -745,6 +745,7 @@ class StateStoreMCPTests(unittest.IsolatedAsyncioTestCase):
             "create_ready_work_item",
             "create_draft_work_item",
             "refine_draft_work_item",
+            "pause_auto_run_before_work",
             "revise_work_item",
             "change_work_item_state",
             "close_work_item",

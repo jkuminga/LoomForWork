@@ -24,7 +24,7 @@ HARNESS_ROOT = shared_paths.HARNESS_ROOT
 PROJECT_ROOT = shared_paths.PROJECT_ROOT
 DEFAULT_DATABASE_PATH = shared_paths.STATE_DATABASE
 SCHEMA_PATH = HARNESS_ROOT / "schema.sql"
-STATE_SCHEMA_VERSION = 1
+STATE_SCHEMA_VERSION = 2
 COMPLETION_RECOMMENDED_NEXT_ACTION = (
     "[완료 확인 권장] 현재 AC 기준으로 완료 가능합니다. "
     "결과를 확인해 WI를 완료하거나, 추가 작업을 계속 진행하세요."
@@ -175,6 +175,10 @@ def open_database(
     """Open the state DB and guarantee that SQLite foreign keys are active."""
 
     path = Path(database_path)
+    try:
+        shared_paths.require_database_available(path)
+    except RuntimeError as error:
+        raise ConflictError(str(error)) from error
     if path.resolve() == DEFAULT_DATABASE_PATH.resolve() and not path.exists():
         try:
             shared_paths.require_migrated_before_create(DEFAULT_DATABASE_PATH, "state.db")
@@ -185,6 +189,11 @@ def open_database(
         path.parent.chmod(0o700)
     is_new = not path.exists()
     database = sqlite3.connect(path)
+    try:
+        shared_paths.require_database_available(path)
+    except RuntimeError as error:
+        database.close()
+        raise ConflictError(str(error)) from error
     if is_new and path.resolve() == DEFAULT_DATABASE_PATH.resolve():
         path.chmod(0o600)
     database.row_factory = sqlite3.Row
@@ -1013,6 +1022,61 @@ def create_draft_work_item(
         )
 
 
+def _require_auto_run_request(
+    database: sqlite3.Connection, work_item_id: str, request_id: str,
+) -> sqlite3.Row:
+    """Authorize the claimed request for the current item before creating a Run."""
+    request = database.execute(
+        """
+        SELECT r.*, s.pause_reason FROM auto_run_execution_requests r
+        JOIN auto_run_sessions s ON s.id = r.session_id
+        JOIN auto_run_session_items i USING (session_id, work_item_id)
+        WHERE r.id = ? AND r.work_item_id = ? AND r.status = 'claimed'
+          AND r.run_id IS NULL AND s.status IN ('running', 'pause_requested') AND s.pause_reason IS NULL
+          AND i.sort_order = (
+              SELECT MIN(sort_order) FROM auto_run_session_items
+              WHERE session_id = i.session_id AND status <> 'completed'
+          )
+        """,
+        (request_id, work_item_id),
+    ).fetchone()
+    if request is None:
+        raise ConflictError("Auto-run request is not claimed for the current WorkItem, is paused, or already opened a Run")
+    return request
+
+
+def _require_unassigned_work_item(database: sqlite3.Connection, work_item_id: str) -> None:
+    if database.execute(
+        """
+        SELECT 1 FROM auto_run_session_items i JOIN auto_run_sessions s ON s.id = i.session_id
+        WHERE i.work_item_id = ? AND s.status IN ('queued', 'running', 'pause_requested', 'paused')
+        """, (work_item_id,),
+    ).fetchone():
+        raise ConflictError("WorkItem is assigned to an active auto-run session")
+
+
+def pause_auto_run_before_work(
+    work_item_id: str, request_id: str, reason: str, *,
+    database_path: str | Path = DEFAULT_DATABASE_PATH,
+) -> dict[str, str]:
+    """Record a pre-Run blocker for the worker to settle after Codex exits."""
+    reason = reason.strip()
+    if not reason:
+        raise ConflictError("A concrete pause reason is required")
+    with _transaction(database_path) as database:
+        request = _require_auto_run_request(database, work_item_id, request_id)
+        work_item = _require_row(
+            database, "SELECT is_draft FROM work_items WHERE id = ?", (work_item_id,), "WorkItem",
+        )
+        prefix = "Draft refinement paused" if work_item["is_draft"] else "Pre-Run recovery paused"
+        pause_reason = f"{prefix}: {reason}"
+        database.execute(
+            "UPDATE auto_run_sessions SET pause_reason = ?, updated_at = ? WHERE id = ?",
+            (pause_reason, _utc_now(), request["session_id"]),
+        )
+        return {"session_id": request["session_id"], "pause_reason": pause_reason}
+
+
 def refine_draft_work_item(
     work_item_id: str,
     *,
@@ -1021,6 +1085,7 @@ def refine_draft_work_item(
     acceptance_criteria: Sequence[str],
     actor: str,
     feature_id: str | None = None,
+    auto_run_request_id: str | None = None,
     database_path: str | Path = DEFAULT_DATABASE_PATH,
 ) -> dict[str, Any]:
     """Turn one Draft WorkItem into a ready WorkItem and create its Criteria atomically."""
@@ -1034,6 +1099,12 @@ def refine_draft_work_item(
 
     now = _utc_now()
     with _transaction(database_path) as database:
+        if auto_run_request_id is not None:
+            request = _require_auto_run_request(database, work_item_id, auto_run_request_id)
+            if request["kind"] != "work":
+                raise ConflictError("Only a normal work request can refine a Draft")
+        else:
+            _require_unassigned_work_item(database, work_item_id)
         draft = _require_row(
             database, "SELECT * FROM work_items WHERE id = ?", (work_item_id,), "WorkItem"
         )
@@ -1081,6 +1152,9 @@ def refine_draft_work_item(
                 to_status="pending",
                 created_at=now,
             )
+        payload: dict[str, Any] = {"is_draft": False, "criterion_count": len(cleaned_criteria)}
+        if auto_run_request_id is not None:
+            payload["auto_run_request_id"] = auto_run_request_id
         _append_state_event(
             database,
             entity_type="work_item",
@@ -1089,7 +1163,7 @@ def refine_draft_work_item(
             actor=actor,
             from_status="backlog",
             to_status="ready",
-            payload={"is_draft": False, "criterion_count": len(cleaned_criteria)},
+            payload=payload,
             created_at=now,
         )
         return _require_row(
@@ -1322,7 +1396,13 @@ def list_selectable_work_items(
             for row in database.execute(
                 """
                 SELECT * FROM work_items
-                WHERE (status = 'ready' AND is_draft = 0) OR status = 'backlog'
+                WHERE ((status = 'ready' AND is_draft = 0) OR status = 'backlog')
+                  AND NOT EXISTS (
+                    SELECT 1 FROM auto_run_session_items i
+                    JOIN auto_run_sessions s ON s.id = i.session_id
+                    WHERE i.work_item_id = work_items.id
+                      AND s.status IN ('queued', 'running', 'pause_requested', 'paused')
+                  )
                 ORDER BY
                   CASE
                     WHEN status = 'ready' THEN 0
@@ -1708,6 +1788,7 @@ def start_run(
     actor: str,
     trace_ref: str | None = None,
     run_id: str | None = None,
+    auto_run_request_id: str | None = None,
     database_path: str | Path = DEFAULT_DATABASE_PATH,
 ) -> dict[str, Any]:
     """Create a Run with its human intent and machine recall keywords."""
@@ -1720,6 +1801,17 @@ def start_run(
     identifier = run_id or _generate_id("RUN")
     now = _utc_now()
     with _transaction(database_path) as database:
+        if auto_run_request_id is not None:
+            request = _require_auto_run_request(database, work_item_id, auto_run_request_id)
+            if database.execute(
+                """
+                SELECT 1 FROM run_tool_events e JOIN runs r ON r.id = e.run_id
+                WHERE r.work_item_id = ? AND r.status <> 'running' AND e.reviewed_at IS NULL LIMIT 1
+                """, (work_item_id,),
+            ).fetchone():
+                raise ConflictError("Recover unreviewed tool events before starting an auto-run")
+        else:
+            _require_unassigned_work_item(database, work_item_id)
         work_item = _require_row(
             database, "SELECT * FROM work_items WHERE id = ?", (work_item_id,), "WorkItem"
         )
@@ -1743,6 +1835,19 @@ def start_run(
             """,
             (identifier, work_item_id, intent.strip(), recall_query.strip(), now, trace_ref),
         )
+        if auto_run_request_id is not None:
+            database.execute(
+                "UPDATE auto_run_execution_requests SET run_id = ? WHERE id = ?",
+                (identifier, auto_run_request_id),
+            )
+            database.execute(
+                """
+                UPDATE auto_run_session_items SET last_run_id = ?, updated_at = ?,
+                  final_check_run_id = CASE WHEN ? = 'final_check' THEN ? ELSE final_check_run_id END
+                WHERE session_id = ? AND work_item_id = ?
+                """,
+                (identifier, now, request["kind"], identifier, request["session_id"], work_item_id),
+            )
         _append_state_event(
             database,
             entity_type="run",
@@ -2440,6 +2545,7 @@ def finish_run(
     next_action: str | None = None,
     block_reason: str | None = None,
     completion_recommended: bool = False,
+    final_check_approved: bool = False,
     database_path: str | Path = DEFAULT_DATABASE_PATH,
 ) -> dict[str, dict[str, Any]]:
     """Atomically finish a Run, update its WorkItem, and append both events."""
@@ -2463,6 +2569,14 @@ def finish_run(
     now = _utc_now()
     with _transaction(database_path) as database:
         run = _require_row(database, "SELECT * FROM runs WHERE id = ?", (run_id,), "Run")
+        is_final_check = database.execute(
+            "SELECT 1 FROM auto_run_execution_requests WHERE run_id = ? AND kind = 'final_check'",
+            (run_id,),
+        ).fetchone() is not None
+        if final_check_approved != (is_final_check and run_status == "succeeded"):
+            raise ConflictError("A successful final check requires explicit approval in finish_work")
+        if final_check_approved:
+            _validate_work_item_completion(database, run["work_item_id"])
         if run["status"] != "running":
             raise ConflictError("only a running Run can be finished")
         work_item = _require_row(
@@ -2751,85 +2865,101 @@ def recover_stale_run(
 ) -> dict[str, dict[str, Any]]:
     """Recover the exact previous-turn Run already verified by the UPS Hook."""
 
-    now = _utc_now()
     with _transaction(database_path) as database:
-        work_item = _require_row(
+        return _interrupt_active_run(
+            database, work_item_id, expected_run_id=expected_run_id, actor=actor,
+            summary="이전 turn에서 finish_work 없이 종료된 Run을 정리했다.",
+            reason="이전 turn에서 finish_work 없이 종료됨",
+            event_reason="이전 turn의 미종료 Run을 UserPromptSubmit에서 정리함",
+        )
+
+
+def _interrupt_active_run(
+    database: sqlite3.Connection,
+    work_item_id: str,
+    *,
+    expected_run_id: str,
+    actor: str,
+    summary: str,
+    reason: str,
+    event_reason: str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Interrupt only the specified active Run using the caller's transaction."""
+    now = _utc_now()
+    work_item = _require_row(
+        database,
+        "SELECT * FROM work_items WHERE id = ?",
+        (work_item_id,),
+        "WorkItem",
+    )
+    run = _require_row(
+        database,
+        "SELECT * FROM runs WHERE id = ?",
+        (expected_run_id,),
+        "Run",
+    )
+    if run["work_item_id"] != work_item_id:
+        raise ConflictError("expected Run does not belong to the WorkItem")
+    if run["status"] != "running" or work_item["status"] != "in_progress":
+        raise ConflictError("expected Run is no longer the active WorkItem Run")
+    active_run = database.execute(
+        "SELECT id FROM runs WHERE work_item_id = ? AND status = 'running'",
+        (work_item_id,),
+    ).fetchone()
+    if active_run is None or active_run["id"] != expected_run_id:
+        raise ConflictError("active Run changed before stale recovery")
+
+    database.execute(
+        """
+        UPDATE runs
+        SET status = 'interrupted', ended_at = ?, summary = ?, termination_reason = ?
+        WHERE id = ?
+        """,
+        (now, summary, reason, expected_run_id),
+    )
+    database.execute(
+        """
+        UPDATE work_items
+        SET status = 'ready', block_reason = NULL, updated_at = ?
+        WHERE id = ?
+        """,
+        (now, work_item_id),
+    )
+    _append_state_event(
+        database,
+        entity_type="run",
+        entity_id=expected_run_id,
+        event_type="recovered",
+        actor=actor,
+        from_status="running",
+        to_status="interrupted",
+        run_id=expected_run_id,
+        reason=event_reason or reason,
+        created_at=now,
+    )
+    _append_state_event(
+        database,
+        entity_type="work_item",
+        entity_id=work_item_id,
+        event_type="status_changed",
+        actor=actor,
+        from_status="in_progress",
+        to_status="ready",
+        run_id=expected_run_id,
+        reason=event_reason or reason,
+        created_at=now,
+    )
+    return {
+        "run": _require_row(
+            database, "SELECT * FROM runs WHERE id = ?", (expected_run_id,), "Run"
+        ),
+        "work_item": _require_row(
             database,
             "SELECT * FROM work_items WHERE id = ?",
             (work_item_id,),
             "WorkItem",
-        )
-        run = _require_row(
-            database,
-            "SELECT * FROM runs WHERE id = ?",
-            (expected_run_id,),
-            "Run",
-        )
-        if run["work_item_id"] != work_item_id:
-            raise ConflictError("expected Run does not belong to the WorkItem")
-        if run["status"] != "running" or work_item["status"] != "in_progress":
-            raise ConflictError("expected Run is no longer the active WorkItem Run")
-        active_run = database.execute(
-            "SELECT id FROM runs WHERE work_item_id = ? AND status = 'running'",
-            (work_item_id,),
-        ).fetchone()
-        if active_run is None or active_run["id"] != expected_run_id:
-            raise ConflictError("active Run changed before stale recovery")
-
-        summary = "이전 turn에서 finish_work 없이 종료된 Run을 정리했다."
-        termination_reason = "이전 turn에서 finish_work 없이 종료됨"
-        database.execute(
-            """
-            UPDATE runs
-            SET status = 'interrupted', ended_at = ?, summary = ?, termination_reason = ?
-            WHERE id = ?
-            """,
-            (now, summary, termination_reason, expected_run_id),
-        )
-        database.execute(
-            """
-            UPDATE work_items
-            SET status = 'ready', block_reason = NULL, updated_at = ?
-            WHERE id = ?
-            """,
-            (now, work_item_id),
-        )
-        reason = "이전 turn의 미종료 Run을 UserPromptSubmit에서 정리함"
-        _append_state_event(
-            database,
-            entity_type="run",
-            entity_id=expected_run_id,
-            event_type="recovered",
-            actor=actor,
-            from_status="running",
-            to_status="interrupted",
-            run_id=expected_run_id,
-            reason=reason,
-            created_at=now,
-        )
-        _append_state_event(
-            database,
-            entity_type="work_item",
-            entity_id=work_item_id,
-            event_type="status_changed",
-            actor=actor,
-            from_status="in_progress",
-            to_status="ready",
-            run_id=expected_run_id,
-            reason=reason,
-            created_at=now,
-        )
-        return {
-            "run": _require_row(
-                database, "SELECT * FROM runs WHERE id = ?", (expected_run_id,), "Run"
-            ),
-            "work_item": _require_row(
-                database,
-                "SELECT * FROM work_items WHERE id = ?",
-                (work_item_id,),
-                "WorkItem",
-            ),
-        }
+        ),
+    }
 
 
 def recover_unbound_run(
@@ -3033,44 +3163,50 @@ def close_work_item(
 ) -> dict[str, Any]:
     """Close one ready WorkItem after validating its stored completion proof."""
 
-    now = _utc_now()
     with _transaction(database_path) as database:
-        work_item = _require_row(
-            database,
-            "SELECT * FROM work_items WHERE id = ?",
-            (work_item_id,),
-            "WorkItem",
-        )
-        if work_item["status"] != "ready":
-            raise ConflictError("only a ready WorkItem can be closed")
-        _require_no_running_run(database, work_item_id)
-        _validate_work_item_completion(database, work_item_id)
-        database.execute(
-            """
-            UPDATE work_items
-            SET status = 'done', next_action = NULL, block_reason = NULL,
-                closed_at = ?, updated_at = ?
-            WHERE id = ?
-            """,
-            (now, now, work_item_id),
-        )
-        _append_state_event(
-            database,
-            entity_type="work_item",
-            entity_id=work_item_id,
-            event_type="status_changed",
-            actor=actor,
-            from_status="ready",
-            to_status="done",
-            reason=reason,
-            created_at=now,
-        )
-        return _require_row(
-            database,
-            "SELECT * FROM work_items WHERE id = ?",
-            (work_item_id,),
-            "WorkItem",
-        )
+        return _close_work_item(database, work_item_id, actor=actor, reason=reason)
+
+
+def _close_work_item(
+    database: sqlite3.Connection, work_item_id: str, *, actor: str, reason: str,
+) -> dict[str, Any]:
+    now = _utc_now()
+    work_item = _require_row(
+        database,
+        "SELECT * FROM work_items WHERE id = ?",
+        (work_item_id,),
+        "WorkItem",
+    )
+    if work_item["status"] != "ready":
+        raise ConflictError("only a ready WorkItem can be closed")
+    _require_no_running_run(database, work_item_id)
+    _validate_work_item_completion(database, work_item_id)
+    database.execute(
+        """
+        UPDATE work_items
+        SET status = 'done', next_action = NULL, block_reason = NULL,
+            closed_at = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (now, now, work_item_id),
+    )
+    _append_state_event(
+        database,
+        entity_type="work_item",
+        entity_id=work_item_id,
+        event_type="status_changed",
+        actor=actor,
+        from_status="ready",
+        to_status="done",
+        reason=reason,
+        created_at=now,
+    )
+    return _require_row(
+        database,
+        "SELECT * FROM work_items WHERE id = ?",
+        (work_item_id,),
+        "WorkItem",
+    )
 
 
 def get_work_item_verification(

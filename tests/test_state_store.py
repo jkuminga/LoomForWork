@@ -496,7 +496,7 @@ class StateStoreLifecycleTests(unittest.TestCase):
         )
         self.assertEqual(
             draft_capabilities["editable_fields"],
-            ["title", "kind", "goal", "description"],
+            ["title", "kind", "goal", "description", "feature_id"],
         )
         self.assertEqual(draft_capabilities["allowed_statuses"], ["cancelled"])
         self.assertTrue(draft_capabilities["can_delete"])

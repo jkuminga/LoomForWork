@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -50,3 +51,24 @@ def state_database_from_environment() -> Path:
     if primary and legacy and Path(primary).resolve() != Path(legacy).resolve():
         raise RuntimeError("HARNESS_STATE_DB and HARNESS_STATE_DATABASE specify different databases")
     return Path(primary or legacy) if primary or legacy else STATE_DATABASE
+
+
+def require_database_available(path: str | Path) -> None:
+    """Stop database clients while the installer is publishing or recovering."""
+    database = Path(path).resolve()
+    marker = database.parent / "schema-update-pending.json"
+    if marker.exists():
+        raise RuntimeError(f"Shared database update is pending. See {marker}")
+    manifest = database.parent / "schema-manifest.json"
+    if database.parent != DATA_DIRECTORY or not manifest.exists():
+        return
+    try:
+        installed = json.loads(manifest.read_text(encoding="utf-8"))
+        supported = json.loads((HARNESS_ROOT / "schema-fingerprints.json").read_text(encoding="utf-8"))
+        if installed["format_version"] == supported["format_version"] and (
+            installed["databases"][database.name] == supported["databases"][database.name]
+        ):
+            return
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    raise RuntimeError(f"Shared database schema is incompatible. Update the Harness in {PROJECT_ROOT}")

@@ -52,6 +52,7 @@ HARNESS_BOOTSTRAP_TOOLS = frozenset(
         "create_draft_work_item",
         "create_ready_work_item",
         "refine_draft_work_item",
+        "pause_auto_run_before_work",
         "start_work",
         "close_work_item",
         "recover_abandoned_work",

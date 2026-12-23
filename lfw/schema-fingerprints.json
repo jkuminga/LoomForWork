@@ -1,0 +1,13 @@
+{
+  "format_version": 1,
+  "databases": {
+    "state.db": {
+      "user_version": 2,
+      "sha256": "22fd04bc4a4dedab426935664d90f5702468fa1ed64f6fca5c62e3fa354ea106"
+    },
+    "memorygraph.db": {
+      "user_version": 1,
+      "sha256": "9afd9c8046a94eb81e4d9cfe1ec826f6d92f925ea767d82c64214b47383f4390"
+    }
+  }
+}

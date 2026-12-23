@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Mapping
 from uuid import uuid4
 
-from .. import review_plans, runtime_binding, shared_paths, state_store, work_item_picker
+from .. import auto_run, review_plans, runtime_binding, shared_paths, state_store, work_item_picker
 from . import ups_recovery
 
 
@@ -245,6 +245,25 @@ def dispatch_user_prompt_submit(
     prompt = event.get("prompt")
     if not isinstance(prompt, str):
         return _hook_output()
+    if prompt[:2].lower() == "a/":
+        try:
+            request_id = os.environ.get(auto_run.REQUEST_ENV)
+            work_item_id = prompt[2:].strip()
+            if not request_id or not work_item_id:
+                raise HookInputError("a/ requires a worker-assigned request and WI ID")
+            request = auto_run.claim_request(
+                database_path, request_id, work_item_id,
+                _required_string(event, "session_id"), _required_string(event, "turn_id"),
+                _required_string(event, "cwd"),
+            )
+        except (HookInputError, state_store.StateStoreError, sqlite3.Error) as error:
+            return {"decision": "block", "reason": f"Auto-run rejected: {error}"}
+        packet = _selection_packet("auto_run", auto_run_request=request)
+        output = _hook_output(packet)
+        output["hookSpecificOutput"]["additionalContext"] += (
+            "\nFollow the auto-run branch of $work-start, then the shared $work-finish."
+        )
+        return output
     request_text = strip_work_prefix(prompt)
     if request_text is None:
         return _hook_output()

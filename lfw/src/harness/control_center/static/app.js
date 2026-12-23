@@ -1507,6 +1507,9 @@ async function loadRuns() {
 
 async function switchView(view, selectedWorkItemId = null, selectedRunId = null) {
   if (state.currentView === "features" && view !== "features") window.featuresPage.closeDetail();
+  if (state.currentView === "auto-run" && view !== "auto-run" && location.hash.startsWith("#auto-run")) {
+    history.replaceState(null, "", `#${view}`);
+  }
   state.currentView = view;
   document.body.dataset.currentView = view;
   const isFeatures = view === "features";
@@ -1514,6 +1517,11 @@ async function switchView(view, selectedWorkItemId = null, selectedRunId = null)
   const isRuns = view === "runs";
   const isMemory = view === "memory-graph";
   const isTimeline = view === "activity-timeline";
+  const isAutoRun = view === "auto-run";
+  document.querySelector("#auto-run-view").classList.toggle("hidden", !isAutoRun);
+  document.querySelector("#nav-auto-run").classList.toggle("active", isAutoRun);
+  document.querySelector("#nav-auto-run").toggleAttribute("aria-current", isAutoRun);
+  if (!isAutoRun) window.autoRunPage?.leave();
   document.querySelector("#activity-timeline-view").classList.toggle("hidden", !isTimeline);
   document.querySelector("#nav-activity-timeline").classList.toggle("active", isTimeline);
   document.querySelector("#nav-activity-timeline").toggleAttribute("aria-current", isTimeline);
@@ -1522,27 +1530,28 @@ async function switchView(view, selectedWorkItemId = null, selectedRunId = null)
   document.querySelector("#nav-memory-graph").toggleAttribute("aria-current", isMemory);
   elements.overviewView.classList.toggle("hidden", !isOverview);
   elements.featuresView.classList.toggle("hidden", !isFeatures);
-  elements.workItemsView.classList.toggle("hidden", isOverview || isFeatures || isRuns || isMemory || isTimeline);
+  elements.workItemsView.classList.toggle("hidden", isAutoRun || isOverview || isFeatures || isRuns || isMemory || isTimeline);
   elements.runsView.classList.toggle("hidden", !isRuns);
   document.querySelector("#nav-overview").classList.toggle("active", isOverview);
   document.querySelector("#nav-features").classList.toggle("active", isFeatures);
-  document.querySelector("#nav-work-items").classList.toggle("active", !isOverview && !isFeatures && !isRuns && !isMemory && !isTimeline);
+  document.querySelector("#nav-work-items").classList.toggle("active", !isAutoRun && !isOverview && !isFeatures && !isRuns && !isMemory && !isTimeline);
   document.querySelector("#nav-runs").classList.toggle("active", isRuns);
   document.querySelector("#nav-overview").toggleAttribute("aria-current", isOverview);
   document.querySelector("#nav-features").toggleAttribute("aria-current", isFeatures);
-  document.querySelector("#nav-work-items").toggleAttribute("aria-current", !isOverview && !isFeatures && !isRuns && !isMemory && !isTimeline);
+  document.querySelector("#nav-work-items").toggleAttribute("aria-current", !isAutoRun && !isOverview && !isFeatures && !isRuns && !isMemory && !isTimeline);
   document.querySelector("#nav-runs").toggleAttribute("aria-current", isRuns);
-  const title = isTimeline ? "Activity Timeline" : isMemory ? "MemoryGraph" : isOverview ? "Overview" : isFeatures ? "Features" : isRuns ? "Runs" : "Work Items";
+  const title = isAutoRun ? "오토런" : isTimeline ? "Activity Timeline" : isMemory ? "MemoryGraph" : isOverview ? "Overview" : isFeatures ? "Features" : isRuns ? "Runs" : "Work Items";
   document.querySelector("#page-title").textContent = title;
   document.querySelector("#page-crumb").textContent = title;
-  elements.visibleCount.classList.toggle("hidden", isTimeline || isOverview);
+  elements.visibleCount.classList.toggle("hidden", isAutoRun || isTimeline || isOverview);
   document.querySelector("#refresh-features").classList.toggle("hidden", !isFeatures);
   document.querySelector("#memory-refresh").classList.toggle("hidden", !isMemory);
   const createButton = document.querySelector("#open-draft-modal");
-  createButton.classList.toggle("hidden", isOverview || isRuns || isMemory || isTimeline);
+  createButton.classList.toggle("hidden", isAutoRun || isOverview || isRuns || isMemory || isTimeline);
   createButton.innerHTML = isFeatures ? '<span aria-hidden="true">＋</span> 새 Feature' : '<span aria-hidden="true">＋</span> 새 Draft WI 생성';
   if (isTimeline) elements.dockSummary.textContent = "Activity Timeline · 추후 추가될 기능";
-  if (isMemory) await window.memoryGraph.load();
+  if (isAutoRun) await window.autoRunPage.load();
+  else if (isMemory) await window.memoryGraph.load();
   else if (isOverview) await loadOverview();
   else if (isFeatures) await window.featuresPage.load();
   else if (isRuns) {
@@ -2123,6 +2132,8 @@ document.addEventListener("feature:open-work-item", (event) => {
   state.kindFilters.clear();
   switchView("work-items", event.detail.workItemId);
 });
+document.querySelector("#nav-auto-run").addEventListener("click", () => { if (location.hash.startsWith("#auto-run")) switchView("auto-run"); });
+window.addEventListener("hashchange", () => { if (location.hash.startsWith("#auto-run")) switchView("auto-run"); });
 document.querySelector("#nav-runs").addEventListener("click", (event) => { event.preventDefault(); switchView("runs"); });
 document.querySelector("#nav-activity-timeline").addEventListener("click", (event) => { event.preventDefault(); switchView("activity-timeline"); });
 document.querySelector("#refresh-overview").addEventListener("click", () => loadOverview());
@@ -2225,5 +2236,5 @@ setSidebarCollapsed(readSidebarPreference(), false);
 setFontScale(readFontScalePreference(), false);
 buildRunsStatusFilters();
 loadProjectIdentity();
-switchView("overview");
+window.addEventListener("DOMContentLoaded", () => switchView(location.hash.startsWith("#auto-run") ? "auto-run" : "overview"));
 loadItems();

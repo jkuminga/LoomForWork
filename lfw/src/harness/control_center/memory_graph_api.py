@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
+from ..shared_paths import require_database_available
+
 GROUPS = {
     "reference": ("배경·참고", ("project", "technology", "file_context", "general", "conversation")),
     "problem": ("문제·오류", ("problem", "error")),
@@ -37,6 +39,10 @@ def connect(path):
     db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
     db.row_factory = sqlite3.Row
     try:
+        try:
+            require_database_available(path)
+        except RuntimeError as error:
+            raise sqlite3.DatabaseError(str(error)) from error
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version != 1:
             raise sqlite3.DatabaseError(f"memorygraph.db schema version {version} is unsupported")

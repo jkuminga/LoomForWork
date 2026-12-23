@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { contentHash } from "../lfw/src/harness/settings-hash.mjs";
+export { contentHash };
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyEdits, modify } from "jsonc-parser";
@@ -21,16 +22,6 @@ const hookPaths = {
   PostToolUse: "lfw/bin/harness-post-tool-use",
   Stop: "lfw/bin/harness-stop",
 };
-function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
-  if (value && typeof value === "object") return Object.fromEntries(
-    Object.keys(value).sort().map((key) => [key, stable(value[key])]));
-  return value;
-}
-export function contentHash(value) {
-  const content = typeof value === "string" ? value : JSON.stringify(stable(value));
-  return `sha256:${createHash("sha256").update(content).digest("hex")}`;
-}
 export function hashesFor(desired) {
   return {
     "AGENTS.md": contentHash(desired["AGENTS.md"]),
@@ -43,7 +34,7 @@ export function hashesFor(desired) {
       .map(([key, value]) => [key, contentHash(value)])),
   };
 }
-function markedParts(text, path) {
+export function markedParts(text, path) {
   const [start, end] = markers[path];
   const first = text.indexOf(start);
   const last = text.indexOf(end, first + start.length);

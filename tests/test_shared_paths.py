@@ -39,7 +39,7 @@ class SharedPathsTests(unittest.TestCase):
             database = Path(temporary) / "state.db"
             state_store.initialize_database(database)
             with sqlite3.connect(database) as raw:
-                raw.execute("PRAGMA user_version = 2")
+                raw.execute(f"PRAGMA user_version = {state_store.STATE_SCHEMA_VERSION + 1}")
             before = database.read_bytes()
             with self.assertRaisesRegex(state_store.ConflictError, "schema version"):
                 state_store.initialize_database(database)

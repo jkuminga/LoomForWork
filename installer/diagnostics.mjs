@@ -62,6 +62,7 @@ function messageFor(error) {
     case "TOML_ARRAY_COMMENT": return { cause: `${item} in ${path} contains a comment that could be lost during editing.`, resolution: "Move the comment outside the array and run the update again." };
     case "UNSUPPORTED_CHANGE": return { cause: `The requested change to ${item} in ${path} is not supported by this updater.`, resolution: null };
     case "DEPENDENCY_FAILED": return { cause: `The ${display(details.stage || "dependency installation")} step failed.`, resolution: null };
+    case "DATABASE_UPDATE_FAILED": return { cause: `${path}: ${display(details.reason)}`, resolution: null };
     case "DATABASE_FAILED": return { cause: "Harness database initialization or verification failed.", resolution: null };
     case "RESTORE_FAILED": return { cause: "The installer failed and could not fully restore the previous files.", resolution: "Keep the backup shown in the log and inspect the affected paths before retrying." };
     default: {

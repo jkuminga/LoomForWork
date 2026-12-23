@@ -5,12 +5,63 @@ import json
 import os
 import re
 import stat
+import subprocess
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 
 SECTIONS = {"[mcp_servers.harness-state]", "[mcp_servers.harness-memory]"}
 CWD_LINE = re.compile(r"^(\s*)cwd\s*=")
+
+
+def updated_install_record(project_root: Path, original: str, updated: str) -> str | None:
+    path = project_root / "lfw/install.json"
+    if not path.exists():
+        return None
+
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        shared = record.get("shared_hashes")
+        if shared is None:
+            return None
+        expected = shared[".codex/config.toml"]
+        # Use the installer's TOML parser and stable hashing rules on both versions.
+        digest = """
+const { contentHash } = await import(process.argv[1]);
+const configurations = JSON.parse(await Bun.stdin.text());
+console.log(JSON.stringify(configurations.map(text => {
+  const servers = Bun.TOML.parse(text).mcp_servers;
+  return Object.fromEntries(["harness-state", "harness-memory"].map(name =>
+    [name, contentHash(servers[name])]));
+})));
+"""
+        hasher = project_root / "lfw/src/harness/settings-hash.mjs"
+        result = subprocess.run(
+            ["bun", "-e", digest, hasher.as_uri()],
+            input=json.dumps([original, updated]), capture_output=True, text=True, check=True,
+        )
+        before, after = json.loads(result.stdout)
+        for name, fingerprint in after.items():
+            # An already-correct baseline also permits restoring its recorded cwd.
+            if expected[name] not in (before[name], fingerprint):
+                raise SystemExit(f"{name} 설정이 설치 기록과 다릅니다. cwd와 기준 해시는 변경하지 않았습니다.")
+        if after == expected:
+            return None
+        shared[".codex/config.toml"] = {**expected, **after}
+        return json.dumps(record, ensure_ascii=False, indent=2) + "\n"
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"MCP 설치 기준 해시를 확인할 수 없습니다: {path}") from error
+
+
+def stage_text(path: Path, text: str, cleanup: ExitStack) -> Path:
+    descriptor, name = tempfile.mkstemp(prefix=f"{path.name}.", dir=path.parent)
+    temporary = Path(name)
+    cleanup.callback(temporary.unlink, missing_ok=True)
+    with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+        stream.write(text)
+        os.fchmod(stream.fileno(), stat.S_IMODE(path.stat().st_mode))
+    return temporary
 
 
 def main() -> int:
@@ -19,7 +70,8 @@ def main() -> int:
     if not config_path.is_file():
         raise SystemExit(f"Codex 설정 파일이 없습니다: {config_path}")
 
-    lines = config_path.read_text().splitlines(keepends=True)
+    original = config_path.read_bytes().decode("utf-8")
+    lines = original.splitlines(keepends=True)
     current_section = None
     counts = {section: 0 for section in SECTIONS}
     target = json.dumps(str(project_root / "lfw"))
@@ -37,17 +89,22 @@ def main() -> int:
         raise SystemExit("harness-state와 harness-memory의 cwd 설정이 각각 하나씩 있어야 합니다. 설정은 변경하지 않았습니다.")
 
     updated = "".join(lines)
-    if updated != config_path.read_text():
-        mode = stat.S_IMODE(config_path.stat().st_mode)
-        descriptor, temporary = tempfile.mkstemp(prefix="config.toml.", dir=config_path.parent)
-        try:
-            with os.fdopen(descriptor, "w") as stream:
-                stream.write(updated)
-            os.chmod(temporary, mode)
-            os.replace(temporary, config_path)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+    record_update = updated_install_record(project_root, original, updated)
+    if updated != original or record_update is not None:
+        record_path = project_root / "lfw/install.json"
+        with ExitStack() as cleanup:
+            config_update = stage_text(config_path, updated, cleanup) if updated != original else None
+            record_stage = stage_text(record_path, record_update, cleanup) if record_update is not None else None
+            config_backup = stage_text(config_path, original, cleanup) if config_update and record_stage else None
+            if config_update:
+                os.replace(config_update, config_path)
+            try:
+                if record_stage:
+                    os.replace(record_stage, record_path)
+            except OSError:
+                if config_backup:
+                    os.replace(config_backup, config_path)
+                raise
 
     print(f"하네스 MCP 서버 경로를 설정했습니다: {project_root / 'lfw'}")
     return 0
