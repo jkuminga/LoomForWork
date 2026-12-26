@@ -68,6 +68,20 @@ class StateStoreMCPTests(unittest.IsolatedAsyncioTestCase):
                 "events": [{"event_id": event["id"], "decision": "artifact_evidence", "reason": "test result",
                     "artifact": {"kind": "test_run", "verification_status": "passed", "summary": "42 passed", "uri": None},
                     "evidence": [{"criterion_id": ac, "result": "passed", "note": "tests", "reason": "verified"}]}]}
+            artifact_input = plan["events"][0]["artifact"]
+            artifact_input["kind"] = "test"
+            invalid_kind = await client.call_tool("save_review_plan", {"run_id": run["id"], "plan": plan})
+            self.assertTrue(invalid_kind.is_error)
+            self.assertIn("invalid planned Artifact kind", invalid_kind.content[0].text)
+            self.assertIn("test_run", invalid_kind.content[0].text)
+            self.assertIn(event["id"], invalid_kind.content[0].text)
+            artifact_input["kind"] = "test_run"
+            artifact_input["uri"] = "result.txt"
+            invalid_uri = await client.call_tool("save_review_plan", {"run_id": run["id"], "plan": plan})
+            self.assertTrue(invalid_uri.is_error)
+            self.assertIn("invalid planned Artifact uri", invalid_uri.content[0].text)
+            self.assertIn("command:<command-family>:<YYYYMMDDTHHMMSSZ>", invalid_uri.content[0].text)
+            artifact_input["uri"] = "command:pytest:20261223T015000Z"
             await call("save_review_plan", {"run_id": run["id"], "plan": plan})
             await call("get_review_plan", {"run_id": run["id"]})
             artifact = state_store.create_artifact(

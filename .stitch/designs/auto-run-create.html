@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+
+<html lang="ko"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>오토런 세션 생성 - Harness_v2</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Literata:opsz,wght@7..72,600;7..72,700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface": "#faf8ff",
+            "on-surface-variant": "#414844",
+            "on-surface": "#171b2b",
+            "on-tertiary-fixed-variant": "#441cc8",
+            "secondary-fixed-dim": "#c7c7c2",
+            "outline": "#717973",
+            "surface-dim": "#d6d9ef",
+            "primary-fixed": "#c1ecd4",
+            "error": "#ba1a1a",
+            "inverse-on-surface": "#eff0ff",
+            "surface-tint": "#3f6653",
+            "tertiary-fixed-dim": "#c9bfff",
+            "on-primary-container": "#86af99",
+            "error-container": "#ffdad6",
+            "surface-container": "#ebedff",
+            "tertiary": "#240080",
+            "tertiary-container": "#3900bb",
+            "tertiary-fixed": "#e5deff",
+            "on-tertiary": "#ffffff",
+            "on-background": "#171b2b",
+            "on-secondary-container": "#646561",
+            "outline-variant": "#c1c8c2",
+            "on-primary": "#ffffff",
+            "primary-fixed-dim": "#a5d0b9",
+            "background": "#faf8ff",
+            "on-primary-fixed": "#002114",
+            "surface-variant": "#dee1f8",
+            "on-tertiary-fixed": "#1a0063",
+            "inverse-primary": "#a5d0b9",
+            "on-secondary-fixed-variant": "#464744",
+            "surface-container-high": "#e4e7fe",
+            "surface-container-low": "#f3f2ff",
+            "secondary-container": "#e3e3de",
+            "on-error": "#ffffff",
+            "on-tertiary-container": "#a799ff",
+            "secondary-fixed": "#e3e3de",
+            "surface-bright": "#faf8ff",
+            "on-error-container": "#93000a",
+            "surface-container-highest": "#dee1f8",
+            "primary-container": "#1b4332",
+            "inverse-surface": "#2c3041",
+            "secondary": "#5e5f5b",
+            "on-secondary-fixed": "#1b1c19",
+            "primary": "#012d1d",
+            "on-secondary": "#ffffff",
+            "on-primary-fixed-variant": "#274e3d",
+            "surface-container-lowest": "#ffffff"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "unit": "4px",
+            "component-padding-y": "8px",
+            "section-gap": "48px",
+            "container-margin": "32px",
+            "gutter": "16px",
+            "component-padding-x": "12px"
+          },
+          "fontFamily": {
+            "display-lg": ["Literata"],
+            "code-md": ["JetBrains Mono"],
+            "headline-md": ["Literata"],
+            "body-md": ["Hanken Grotesk"],
+            "body-lg": ["Hanken Grotesk"],
+            "headline-lg": ["Literata"],
+            "label-caps": ["Hanken Grotesk"],
+            "body-sm": ["Hanken Grotesk"]
+          },
+          "fontSize": {
+            "display-lg": ["40px", { "lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "code-md": ["14px", { "lineHeight": "1.6", "fontWeight": "400" }],
+            "headline-md": ["24px", { "lineHeight": "1.4", "fontWeight": "600" }],
+            "body-md": ["15px", { "lineHeight": "1.5", "fontWeight": "400" }],
+            "body-lg": ["18px", { "lineHeight": "1.6", "fontWeight": "400" }],
+            "headline-lg": ["32px", { "lineHeight": "1.3", "fontWeight": "600" }],
+            "label-caps": ["11px", { "lineHeight": "1", "letterSpacing": "0.05em", "fontWeight": "700" }],
+            "body-sm": ["13px", { "lineHeight": "1.5", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .drop-zone-line {
+      height: 2px;
+      transition: all 150ms ease;
+    }
+    .queue-card:hover .drag-handle {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<!-- SideNavBar (280px fixed) -->
+<aside class="fixed left-0 top-0 h-screen w-[280px] bg-surface-container-low border-r border-outline-variant z-30 flex flex-col py-component-padding-y px-component-padding-x">
+<!-- Brand Header -->
+<div class="px-component-padding-x py-3 mb-4 flex items-center gap-3">
+<div class="w-8 h-8 rounded-lg bg-primary-container text-on-primary flex items-center justify-center font-code-md text-code-md font-semibold">
+        H2
+      </div>
+<div>
+<div class="font-headline-md text-headline-md font-bold text-primary leading-tight">Harness_v2</div>
+<div class="font-body-sm text-body-sm text-secondary">AI Orchestration Workspace</div>
+</div>
+</div>
+<!-- Primary Navigation -->
+<nav class="flex-1 space-y-1 overflow-y-auto">
+<a class="flex items-center gap-3 px-component-padding-x py-component-padding-y rounded-lg text-secondary hover:bg-surface-variant transition-colors active:scale-[0.98] transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]">dashboard</span>
+<span class="font-body-md text-body-md">Overview</span>
+</a>
+<a class="flex items-center gap-3 px-component-padding-x py-component-padding-y rounded-lg text-secondary hover:bg-surface-variant transition-colors active:scale-[0.98] transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]">extension</span>
+<span class="font-body-md text-body-md">Features</span>
+</a>
+<a class="flex items-center gap-3 px-component-padding-x py-component-padding-y rounded-lg text-secondary hover:bg-surface-variant transition-colors active:scale-[0.98] transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]">list_alt</span>
+<span class="font-body-md text-body-md">Work Items</span>
+</a>
+<a class="flex items-center gap-3 px-component-padding-x py-component-padding-y rounded-l-lg bg-surface-variant/60 text-on-tertiary-fixed-variant font-bold border-r-2 border-tertiary transition-colors active:scale-[0.98] transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">smart_toy</span>
+<span class="font-body-md text-body-md">오토런</span>
+</a>
+<a class="flex items-center gap-3 px-component-padding-x py-component-padding-y rounded-lg text-secondary hover:bg-surface-variant transition-colors active:scale-[0.98] transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]">play_circle</span>
+<span class="font-body-md text-body-md">Runs</span>
+</a>
+<a class="flex items-center gap-3 px-component-padding-x py-component-padding-y rounded-lg text-secondary hover:bg-surface-variant transition-colors active:scale-[0.98] transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]">account_tree</span>
+<span class="font-body-md text-body-md">MemoryGraph</span>
+</a>
+<a class="flex items-center gap-3 px-component-padding-x py-component-padding-y rounded-lg text-secondary hover:bg-surface-variant transition-colors active:scale-[0.98] transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]">history</span>
+<span class="font-body-md text-body-md">Activity Timeline</span>
+</a>
+</nav>
+<!-- Footer Navigation -->
+<div class="pt-3 mt-3 border-t border-outline-variant space-y-1">
+<a class="flex items-center gap-3 px-component-padding-x py-component-padding-y rounded-lg text-secondary hover:bg-surface-variant transition-colors active:scale-[0.98] transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]">analytics</span>
+<span class="font-body-md text-body-md">Health Status</span>
+</a>
+<a class="flex items-center gap-3 px-component-padding-x py-component-padding-y rounded-lg text-secondary hover:bg-surface-variant transition-colors active:scale-[0.98] transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]">terminal</span>
+<span class="font-body-md text-body-md">System Logs</span>
+</a>
+</div>
+</aside>
+<!-- TopAppBar -->
+<header class="fixed top-0 right-0 w-[calc(100%-280px)] h-16 bg-surface border-b border-outline-variant z-20 flex items-center justify-between px-container-margin ml-[280px]">
+<!-- Breadcrumbs -->
+<div class="flex items-center gap-2 font-body-sm text-body-sm">
+<span class="text-secondary hover:text-primary cursor-pointer transition-colors">main</span>
+<span class="text-outline">/</span>
+<a class="text-secondary hover:text-primary transition-colors" href="#">오토런</a>
+<span class="text-outline">/</span>
+<span class="text-primary font-semibold">세션 생성</span>
+</div>
+<!-- Right Utility Actions -->
+<div class="flex items-center gap-3">
+<button class="p-2 rounded-lg text-secondary hover:text-primary hover:bg-surface-container-low transition-colors" title="Database" type="button">
+<span class="material-symbols-outlined text-[20px]">database</span>
+</button>
+<button class="p-2 rounded-lg text-secondary hover:text-primary hover:bg-surface-container-low transition-colors" title="Search" type="button">
+<span class="material-symbols-outlined text-[20px]">search</span>
+</button>
+<button class="p-2 rounded-lg text-secondary hover:text-primary hover:bg-surface-container-low transition-colors" title="Dark Mode" type="button">
+<span class="material-symbols-outlined text-[20px]">dark_mode</span>
+</button>
+<div class="h-5 w-px bg-outline-variant mx-1"></div>
+<button class="w-8 h-8 rounded-full bg-primary-container text-on-primary font-label-caps text-label-caps flex items-center justify-center hover:opacity-90 transition-opacity" title="User Profile" type="button">
+        JK
+      </button>
+</div>
+</header>
+<!-- Main Workspace -->
+<main class="ml-[280px] pt-16 pb-24 min-h-screen">
+<div class="max-w-[1440px] mx-auto px-container-margin py-6 space-y-6">
+<!-- Page Header -->
+<div>
+<a class="inline-flex items-center gap-1.5 font-body-sm text-body-sm text-secondary hover:text-primary transition-colors mb-2" href="#">
+<span>←</span>
+<span>오토런 목록으로</span>
+</a>
+<h1 class="font-headline-lg text-headline-lg text-primary">오토런 세션 생성</h1>
+</div>
+<!-- 2. Compact Top Session Settings Panel -->
+<section class="bg-surface-container-low border border-outline-variant rounded-xl p-4">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-end">
+<!-- Left: 세션 이름 -->
+<div>
+<label class="block font-label-caps text-label-caps text-on-surface-variant mb-1.5" for="session-name">세션 이름</label>
+<input class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 font-body-md text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="session-name" type="text" value="인증 기능 개선"/>
+</div>
+<!-- Right: 기본 모델 -->
+<div>
+<label class="block font-label-caps text-label-caps text-on-surface-variant mb-1.5" for="default-model">기본 모델</label>
+<div class="relative">
+<div class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 flex items-center justify-between cursor-pointer hover:border-outline transition-colors">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-primary">code_blocks</span>
+<span class="font-code-md text-code-md text-on-surface">gpt-6.2-sol</span>
+</div>
+<span class="material-symbols-outlined text-[18px] text-secondary">expand_more</span>
+</div>
+</div>
+</div>
+</div>
+<p class="mt-2.5 font-body-sm text-body-sm text-secondary flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-outline">info</span>
+<span>개별 WI 모델이 '기본'으로 설정된 경우 이 기본 모델이 적용됩니다.</span>
+</p>
+</section>
+<!-- 3. Main Split Workspace (2-column layout) -->
+<section class="grid grid-cols-12 gap-6 items-start">
+<!-- Left Column (~35% -> 4 cols): Feature/WI Tree Selector -->
+<div class="col-span-12 lg:col-span-4 bg-surface-container-low border border-outline-variant rounded-xl overflow-hidden">
+<!-- Search Input -->
+<div class="p-3 border-b border-outline-variant bg-surface-container-lowest">
+<div class="relative">
+<span class="material-symbols-outlined text-[18px] text-secondary absolute left-2.5 top-1/2 -translate-y-1/2">search</span>
+<input class="w-full bg-surface-container-low border border-outline-variant rounded-lg pl-9 pr-3 py-1.5 font-body-sm text-body-sm text-on-surface placeholder:text-secondary focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors" id="wi-search" placeholder="Feature 또는 WI 검색..." type="text"/>
+</div>
+</div>
+<!-- Tree List -->
+<div class="divide-y divide-outline-variant">
+<!-- Feature 1 (Checked, Expanded) -->
+<div class="feature-group">
+<div class="flex items-center justify-between px-3 py-2.5 bg-surface-container-low hover:bg-surface-variant/40 transition-colors cursor-pointer" onclick="toggleFeature('f1-children', 'f1-chevron')">
+<div class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-[18px] text-secondary transition-transform" id="f1-chevron">expand_more</span>
+<input checked="" class="w-4 h-4 rounded border-outline text-primary-container focus:ring-primary-container cursor-pointer" onclick="event.stopPropagation()" type="checkbox"/>
+<span class="font-body-md text-body-md font-semibold text-on-surface truncate">인증 및 세션 보안</span>
+</div>
+<span class="font-code-md text-code-md text-primary bg-primary-fixed px-2 py-0.5 rounded-full text-[12px] font-medium shrink-0">3/3</span>
+</div>
+<!-- Feature 1 Children -->
+<div class="bg-surface-container-lowest divide-y divide-outline-variant/60" id="f1-children">
+<label class="wi-item flex items-center justify-between pl-9 pr-3 py-2.5 hover:bg-surface-container-low cursor-pointer transition-colors">
+<div class="flex items-center gap-2.5 min-w-0">
+<input checked="" class="w-4 h-4 rounded border-outline text-primary-container focus:ring-primary-container cursor-pointer" type="checkbox"/>
+<span class="font-body-sm text-body-sm text-on-surface truncate">토큰 검증 구현</span>
+</div>
+<span class="font-label-caps text-label-caps bg-primary-fixed text-on-primary-fixed px-2 py-0.5 rounded-full shrink-0">Ready</span>
+</label>
+<label class="wi-item flex items-center justify-between pl-9 pr-3 py-2.5 hover:bg-surface-container-low cursor-pointer transition-colors">
+<div class="flex items-center gap-2.5 min-w-0">
+<input checked="" class="w-4 h-4 rounded border-outline text-primary-container focus:ring-primary-container cursor-pointer" type="checkbox"/>
+<span class="font-body-sm text-body-sm text-on-surface truncate">세션 만료 처리</span>
+</div>
+<span class="font-label-caps text-label-caps bg-primary-fixed text-on-primary-fixed px-2 py-0.5 rounded-full shrink-0">Ready</span>
+</label>
+<label class="wi-item flex items-center justify-between pl-9 pr-3 py-2.5 hover:bg-surface-container-low cursor-pointer transition-colors">
+<div class="flex items-center gap-2.5 min-w-0">
+<input checked="" class="w-4 h-4 rounded border-outline text-primary-container focus:ring-primary-container cursor-pointer" type="checkbox"/>
+<span class="font-body-sm text-body-sm text-on-surface truncate">인증 회귀 테스트</span>
+</div>
+<span class="font-label-caps text-label-caps bg-tertiary-fixed text-on-tertiary-fixed-variant px-2 py-0.5 rounded-full shrink-0">Draft</span>
+</label>
+</div>
+</div>
+<!-- Feature 2 (Indeterminate, Expanded) -->
+<div class="feature-group">
+<div class="flex items-center justify-between px-3 py-2.5 bg-surface-container-low hover:bg-surface-variant/40 transition-colors cursor-pointer" onclick="toggleFeature('f2-children', 'f2-chevron')">
+<div class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-[18px] text-secondary transition-transform" id="f2-chevron">expand_more</span>
+<input class="w-4 h-4 rounded border-outline text-primary-container focus:ring-primary-container cursor-pointer" id="f2-checkbox" onclick="event.stopPropagation()" type="checkbox"/>
+<span class="font-body-md text-body-md font-semibold text-on-surface truncate">오토런 복구 안정화</span>
+</div>
+<span class="font-code-md text-code-md text-on-secondary-container bg-secondary-container px-2 py-0.5 rounded-full text-[12px] font-medium shrink-0">1/2</span>
+</div>
+<!-- Feature 2 Children -->
+<div class="bg-surface-container-lowest divide-y divide-outline-variant/60" id="f2-children">
+<label class="wi-item flex items-center justify-between pl-9 pr-3 py-2.5 hover:bg-surface-container-low cursor-pointer transition-colors">
+<div class="flex items-center gap-2.5 min-w-0">
+<input checked="" class="w-4 h-4 rounded border-outline text-primary-container focus:ring-primary-container cursor-pointer" type="checkbox"/>
+<span class="font-body-sm text-body-sm text-on-surface truncate">중단된 Run 복구</span>
+</div>
+<span class="font-label-caps text-label-caps bg-primary-fixed text-on-primary-fixed px-2 py-0.5 rounded-full shrink-0">Ready</span>
+</label>
+<label class="wi-item flex items-center justify-between pl-9 pr-3 py-2.5 hover:bg-surface-container-low cursor-pointer transition-colors">
+<div class="flex items-center gap-2.5 min-w-0">
+<input class="w-4 h-4 rounded border-outline text-primary-container focus:ring-primary-container cursor-pointer" type="checkbox"/>
+<span class="font-body-sm text-body-sm text-on-surface truncate">재개 중복 요청 차단</span>
+</div>
+<span class="font-label-caps text-label-caps bg-primary-fixed text-on-primary-fixed px-2 py-0.5 rounded-full shrink-0">Ready</span>
+</label>
+<!-- Disabled WI -->
+<div class="wi-item flex items-center justify-between pl-9 pr-3 py-2.5 bg-surface-container-low/50 opacity-55 cursor-not-allowed">
+<div class="flex items-center gap-2.5 min-w-0">
+<input class="w-4 h-4 rounded border-outline-variant text-secondary cursor-not-allowed" disabled="" type="checkbox"/>
+<span class="font-body-sm text-body-sm text-secondary truncate">복구 상태 동기화</span>
+</div>
+<span class="font-body-sm text-body-sm text-secondary text-[11px] shrink-0">다른 세션에 배정됨</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Right Column (~65% -> 8 cols): Ordered Execution Queue -->
+<div class="col-span-12 lg:col-span-8 bg-surface-container-low border border-outline-variant rounded-xl p-5">
+<!-- Queue Header -->
+<div class="flex items-center justify-between mb-4">
+<div class="flex items-center gap-2.5">
+<h2 class="font-headline-md text-headline-md text-primary">작업 큐</h2>
+<span class="font-code-md text-code-md bg-primary-container text-on-primary px-2.5 py-0.5 rounded-full text-[13px] font-semibold" id="queue-count">4</span>
+</div>
+<div class="flex items-center gap-1.5 font-body-sm text-body-sm text-secondary">
+<span class="material-symbols-outlined text-[16px]">swap_vert</span>
+<span>드래그하여 순차 실행 순서를 조정하세요</span>
+</div>
+</div>
+<!-- Vertically Stacked Draggable Cards -->
+<div class="space-y-1.5" id="queue-list">
+<!-- Card 1 -->
+<div class="queue-card bg-surface-container-lowest border border-outline-variant rounded-lg px-3.5 py-3 flex items-center justify-between gap-4 hover:border-outline transition-colors">
+<div class="flex items-center gap-3 min-w-0 flex-1">
+<span class="material-symbols-outlined text-[20px] text-outline cursor-grab drag-handle opacity-70">drag_indicator</span>
+<span class="w-6 h-6 rounded-full bg-surface-container text-primary font-code-md text-code-md text-[12px] font-semibold flex items-center justify-center shrink-0">1</span>
+<div class="min-w-0 flex-1">
+<div class="flex items-center gap-2">
+<span class="font-body-md text-body-md font-semibold text-on-surface truncate">토큰 검증 구현</span>
+<span class="font-label-caps text-label-caps bg-primary-fixed text-on-primary-fixed px-2 py-0.5 rounded-full shrink-0">Ready</span>
+</div>
+<p class="font-body-sm text-body-sm text-secondary truncate mt-0.5">발급된 토큰의 유효성과 만료 여부를 검증합니다.</p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="bg-surface-container-low border border-outline-variant rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 font-code-md text-code-md text-[12px] text-on-surface hover:border-outline transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px] text-primary">code_blocks</span>
+<span>기본</span>
+<span class="material-symbols-outlined text-[15px] text-secondary">expand_more</span>
+</button>
+<button class="p-1.5 rounded-lg text-secondary hover:text-error hover:bg-error-container/40 transition-colors" onclick="removeCard(this)" title="큐에서 제거" type="button">
+<span class="material-symbols-outlined text-[18px]">close</span>
+</button>
+</div>
+</div>
+<!-- Subtle Drop-zone Affordance -->
+<div class="drop-zone-line mx-4 rounded-full bg-transparent hover:bg-tertiary-fixed-dim"></div>
+<!-- Card 2 -->
+<div class="queue-card bg-surface-container-lowest border border-outline-variant rounded-lg px-3.5 py-3 flex items-center justify-between gap-4 hover:border-outline transition-colors">
+<div class="flex items-center gap-3 min-w-0 flex-1">
+<span class="material-symbols-outlined text-[20px] text-outline cursor-grab drag-handle opacity-70">drag_indicator</span>
+<span class="w-6 h-6 rounded-full bg-surface-container text-primary font-code-md text-code-md text-[12px] font-semibold flex items-center justify-center shrink-0">2</span>
+<div class="min-w-0 flex-1">
+<div class="flex items-center gap-2">
+<span class="font-body-md text-body-md font-semibold text-on-surface truncate">세션 만료 처리</span>
+<span class="font-label-caps text-label-caps bg-primary-fixed text-on-primary-fixed px-2 py-0.5 rounded-full shrink-0">Ready</span>
+</div>
+<p class="font-body-sm text-body-sm text-secondary truncate mt-0.5">만료된 세션의 자동 로그아웃 및 토큰 갱신을 처리합니다.</p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="bg-surface-container-low border border-outline-variant rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 font-code-md text-code-md text-[12px] text-on-surface hover:border-outline transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px] text-primary">code_blocks</span>
+<span>gpt-6.2-sol</span>
+<span class="material-symbols-outlined text-[15px] text-secondary">expand_more</span>
+</button>
+<button class="p-1.5 rounded-lg text-secondary hover:text-error hover:bg-error-container/40 transition-colors" onclick="removeCard(this)" title="큐에서 제거" type="button">
+<span class="material-symbols-outlined text-[18px]">close</span>
+</button>
+</div>
+</div>
+<!-- Subtle Drop-zone Affordance -->
+<div class="drop-zone-line mx-4 rounded-full bg-transparent hover:bg-tertiary-fixed-dim"></div>
+<!-- Card 3 -->
+<div class="queue-card bg-surface-container-lowest border border-outline-variant rounded-lg px-3.5 py-3 flex items-center justify-between gap-4 hover:border-outline transition-colors">
+<div class="flex items-center gap-3 min-w-0 flex-1">
+<span class="material-symbols-outlined text-[20px] text-outline cursor-grab drag-handle opacity-70">drag_indicator</span>
+<span class="w-6 h-6 rounded-full bg-surface-container text-primary font-code-md text-code-md text-[12px] font-semibold flex items-center justify-center shrink-0">3</span>
+<div class="min-w-0 flex-1">
+<div class="flex items-center gap-2">
+<span class="font-body-md text-body-md font-semibold text-on-surface truncate">인증 회귀 테스트</span>
+<span class="font-label-caps text-label-caps bg-tertiary-fixed text-on-tertiary-fixed-variant px-2 py-0.5 rounded-full shrink-0">Draft</span>
+</div>
+<p class="font-body-sm text-body-sm text-secondary truncate mt-0.5">인증 흐름 전반의 통합 회귀 테스트를 수행합니다.</p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="bg-surface-container-low border border-outline-variant rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 font-code-md text-code-md text-[12px] text-on-surface hover:border-outline transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px] text-primary">code_blocks</span>
+<span>기본</span>
+<span class="material-symbols-outlined text-[15px] text-secondary">expand_more</span>
+</button>
+<button class="p-1.5 rounded-lg text-secondary hover:text-error hover:bg-error-container/40 transition-colors" onclick="removeCard(this)" title="큐에서 제거" type="button">
+<span class="material-symbols-outlined text-[18px]">close</span>
+</button>
+</div>
+</div>
+<!-- Subtle Drop-zone Affordance -->
+<div class="drop-zone-line mx-4 rounded-full bg-transparent hover:bg-tertiary-fixed-dim"></div>
+<!-- Card 4 -->
+<div class="queue-card bg-surface-container-lowest border border-outline-variant rounded-lg px-3.5 py-3 flex items-center justify-between gap-4 hover:border-outline transition-colors">
+<div class="flex items-center gap-3 min-w-0 flex-1">
+<span class="material-symbols-outlined text-[20px] text-outline cursor-grab drag-handle opacity-70">drag_indicator</span>
+<span class="w-6 h-6 rounded-full bg-surface-container text-primary font-code-md text-code-md text-[12px] font-semibold flex items-center justify-center shrink-0">4</span>
+<div class="min-w-0 flex-1">
+<div class="flex items-center gap-2">
+<span class="font-body-md text-body-md font-semibold text-on-surface truncate">중단된 Run 복구</span>
+<span class="font-label-caps text-label-caps bg-primary-fixed text-on-primary-fixed px-2 py-0.5 rounded-full shrink-0">Ready</span>
+</div>
+<p class="font-body-sm text-body-sm text-secondary truncate mt-0.5">중단 지점부터 실행 상태를 안전하게 복구합니다.</p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="bg-surface-container-low border border-outline-variant rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 font-code-md text-code-md text-[12px] text-on-surface hover:border-outline transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px] text-primary">code_blocks</span>
+<span>기본</span>
+<span class="material-symbols-outlined text-[15px] text-secondary">expand_more</span>
+</button>
+<button class="p-1.5 rounded-lg text-secondary hover:text-error hover:bg-error-container/40 transition-colors" onclick="removeCard(this)" title="큐에서 제거" type="button">
+<span class="material-symbols-outlined text-[18px]">close</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</section>
+</div>
+</main>
+<!-- 4. Sticky Bottom Action Bar -->
+<footer class="fixed bottom-0 right-0 w-[calc(100%-280px)] bg-surface border-t border-outline-variant px-container-margin py-3.5 flex items-center justify-between z-20">
+<div class="font-body-md text-body-md text-on-surface-variant font-medium" id="summary-text">
+      총 4개 WI · Ready 3 · Draft 1
+    </div>
+<div class="flex items-center gap-3">
+<button class="px-4 py-2 rounded-lg border border-primary-container text-primary-container font-body-md text-body-md font-semibold hover:bg-surface-container-low transition-colors" type="button">
+        취소
+      </button>
+<button class="px-5 py-2 rounded-lg bg-primary-container text-on-primary font-body-md text-body-md font-semibold hover:opacity-95 transition-opacity flex items-center gap-2" type="button">
+<span class="material-symbols-outlined text-[18px]">play_arrow</span>
+<span>오토런 시작</span>
+</button>
+</div>
+</footer>
+<script>
+    // Set indeterminate state for Feature 2 checkbox
+    const f2Checkbox = document.getElementById('f2-checkbox');
+    if (f2Checkbox) {
+      f2Checkbox.indeterminate = true;
+    }
+
+    // Expand / Collapse Feature tree
+    function toggleFeature(childrenId, chevronId) {
+      const children = document.getElementById(childrenId);
+      const chevron = document.getElementById(chevronId);
+      if (!children || !chevron) return;
+      const isHidden = children.classList.toggle('hidden');
+      chevron.style.transform = isHidden ? 'rotate(-90deg)' : 'rotate(0deg)';
+    }
+
+    // Search filter in Feature/WI Tree
+    const searchInput = document.getElementById('wi-search');
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        const query = e.target.value.trim().toLowerCase();
+        document.querySelectorAll('.wi-item').forEach((item) => {
+          const text = item.textContent.toLowerCase();
+          item.style.display = text.includes(query) ? 'flex' : 'none';
+        });
+      });
+    }
+
+    // Remove card from Queue and update numbers
+    function removeCard(btn) {
+      const card = btn.closest('.queue-card');
+      if (!card) return;
+      const next = card.nextElementSibling;
+      if (next && next.classList.contains('drop-zone-line')) {
+        next.remove();
+      }
+      card.remove();
+      const cards = document.querySelectorAll('#queue-list .queue-card');
+      document.getElementById('queue-count').textContent = cards.length;
+      cards.forEach((c, idx) => {
+        const numBadge = c.querySelector('span.rounded-full.bg-surface-container');
+        if (numBadge) numBadge.textContent = idx + 1;
+      });
+    }
+  </script>
+</body></html>

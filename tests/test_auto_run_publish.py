@@ -176,6 +176,8 @@ class AutoRunPublishTests(unittest.TestCase):
                 return "[]"
             if args[:3] == ("gh", "pr", "create"):
                 creations.append(args)
+                body = Path(args[args.index("--body-file") + 1]).read_text(encoding="utf-8")
+                self.assertEqual(body.count("- 작업 목표: Verify\n"), 2)
                 entered_create.set()
                 self.assertTrue(allow_create.wait(5))
                 return url

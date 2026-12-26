@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+
+<html lang="ko"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Harness v2 — 오토런 세션 개요</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Literata:opsz,wght@7..72,500;7..72,600;7..72,700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container": "#ebedff",
+            "on-secondary": "#ffffff",
+            "primary-container": "#1b4332",
+            "surface-tint": "#3f6653",
+            "inverse-surface": "#2c3041",
+            "on-tertiary": "#ffffff",
+            "surface-container-high": "#e4e7fe",
+            "secondary-container": "#e3e3de",
+            "tertiary": "#240080",
+            "on-primary-fixed-variant": "#274e3d",
+            "on-background": "#171b2b",
+            "primary": "#012d1d",
+            "surface-dim": "#d6d9ef",
+            "tertiary-container": "#3900bb",
+            "background": "#faf8ff",
+            "on-tertiary-fixed": "#1a0063",
+            "error": "#ba1a1a",
+            "on-tertiary-fixed-variant": "#441cc8",
+            "primary-fixed-dim": "#a5d0b9",
+            "on-error": "#ffffff",
+            "surface-bright": "#faf8ff",
+            "surface-container-low": "#f3f2ff",
+            "secondary-fixed": "#e3e3de",
+            "primary-fixed": "#c1ecd4",
+            "tertiary-fixed-dim": "#c9bfff",
+            "on-error-container": "#93000a",
+            "on-primary-fixed": "#002114",
+            "error-container": "#ffdad6",
+            "on-primary-container": "#86af99",
+            "on-secondary-fixed": "#1b1c19",
+            "secondary-fixed-dim": "#c7c7c2",
+            "on-secondary-fixed-variant": "#464744",
+            "on-tertiary-container": "#a799ff",
+            "tertiary-fixed": "#e5deff",
+            "outline-variant": "#c1c8c2",
+            "surface-container-lowest": "#ffffff",
+            "on-surface": "#171b2b",
+            "inverse-on-surface": "#eff0ff",
+            "on-secondary-container": "#646561",
+            "surface": "#faf8ff",
+            "secondary": "#5e5f5b",
+            "outline": "#717973",
+            "surface-container-highest": "#dee1f8",
+            "surface-variant": "#dee1f8",
+            "on-primary": "#ffffff",
+            "on-surface-variant": "#414844",
+            "inverse-primary": "#a5d0b9"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "container-margin": "32px",
+            "component-padding-x": "12px",
+            "section-gap": "48px",
+            "gutter": "16px",
+            "unit": "4px",
+            "component-padding-y": "8px"
+          },
+          "fontFamily": {
+            "body-lg": ["Hanken Grotesk"],
+            "label-caps": ["Hanken Grotesk"],
+            "headline-lg": ["Literata"],
+            "body-md": ["Hanken Grotesk"],
+            "code-md": ["JetBrains Mono"],
+            "headline-md": ["Literata"],
+            "display-lg": ["Literata"],
+            "body-sm": ["Hanken Grotesk"]
+          },
+          "fontSize": {
+            "body-lg": ["18px", { "lineHeight": "1.6", "fontWeight": "400" }],
+            "label-caps": ["11px", { "lineHeight": "1", "letterSpacing": "0.05em", "fontWeight": "700" }],
+            "headline-lg": ["32px", { "lineHeight": "1.3", "fontWeight": "600" }],
+            "body-md": ["15px", { "lineHeight": "1.5", "fontWeight": "400" }],
+            "code-md": ["14px", { "lineHeight": "1.6", "fontWeight": "400" }],
+            "headline-md": ["24px", { "lineHeight": "1.4", "fontWeight": "600" }],
+            "display-lg": ["40px", { "lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-sm": ["13px", { "lineHeight": "1.5", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      vertical-align: middle;
+    }
+  </style>
+<style>@keyframes pulse-halo { 0% { transform: scale(1); opacity: 0.55; } 70% { transform: scale(1.85); opacity: 0; } 100% { transform: scale(1.85); opacity: 0; } } .animate-pulse-halo { animation: pulse-halo 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; } @media (prefers-reduced-motion: reduce) { .animate-pulse-halo { animation: none; } }</style></head>
+<body class="bg-background text-on-surface font-body-md text-body-md antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<!-- Persistent Left Sidebar (SideNavBar) -->
+<aside class="fixed left-0 top-0 h-screen w-[280px] bg-surface-container-low border-r border-outline-variant flex flex-col py-component-padding-y px-component-padding-x z-20">
+<!-- Brand Header -->
+<div class="px-3 py-4 mb-2 flex items-center gap-3">
+<div class="w-8 h-8 rounded-lg bg-primary-container text-on-primary flex items-center justify-center font-headline-md text-body-lg font-bold shrink-0">
+        H
+      </div>
+<div class="min-w-0">
+<div class="font-headline-md text-headline-md font-bold text-primary leading-tight truncate">Harness_v2</div>
+<div class="font-body-sm text-body-sm text-secondary truncate">AI Orchestration Workspace</div>
+</div>
+</div>
+<!-- Primary Navigation -->
+<nav aria-label="Main Navigation" class="flex-1 space-y-1 overflow-y-auto px-1">
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">dashboard</span>
+<span>Overview</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">extension</span>
+<span>Features</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">list_alt</span>
+<span>Work Items</span>
+</a>
+<a aria-current="page" class="flex items-center gap-3 px-3 py-2.5 rounded-lg bg-primary-fixed/50 text-primary font-bold border-r-2 border-primary transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">smart_toy</span>
+<span>오토런</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">play_circle</span>
+<span>Runs</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">account_tree</span>
+<span>MemoryGraph</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined">history</span>
+<span>Activity Timeline</span>
+</a>
+</nav>
+<!-- Footer Navigation -->
+<div class="pt-3 mt-3 border-t border-outline-variant space-y-1 px-1">
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-sm text-body-sm" href="#">
+<span class="material-symbols-outlined">analytics</span>
+<span>Health Status</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-sm text-body-sm" href="#">
+<span class="material-symbols-outlined">terminal</span>
+<span>System Logs</span>
+</a>
+</div>
+</aside>
+<!-- Top Workspace Header Bar (TopAppBar) -->
+<header class="fixed top-0 right-0 w-[calc(100%-280px)] h-16 bg-surface border-b border-outline-variant flex items-center justify-between px-container-margin z-10">
+<!-- Breadcrumbs -->
+<div class="flex items-center gap-2 font-body-sm text-body-sm">
+<span class="text-secondary font-code-md text-code-md">main</span>
+<span class="text-outline-variant">/</span>
+<span class="text-primary font-semibold">오토런</span>
+</div>
+<!-- Utility Icons & Profile -->
+<div class="flex items-center gap-3">
+<button class="p-2 rounded-lg text-secondary hover:text-primary hover:bg-surface-container-low transition-colors" title="Database" type="button">
+<span class="material-symbols-outlined">database</span>
+</button>
+<button class="p-2 rounded-lg text-secondary hover:text-primary hover:bg-surface-container-low transition-colors" title="Search" type="button">
+<span class="material-symbols-outlined">search</span>
+</button>
+<button class="p-2 rounded-lg text-secondary hover:text-primary hover:bg-surface-container-low transition-colors" title="Toggle Theme" type="button">
+<span class="material-symbols-outlined">dark_mode</span>
+</button>
+<div class="h-5 w-px bg-outline-variant mx-1"></div>
+<div class="w-8 h-8 rounded-full bg-primary-container text-on-primary flex items-center justify-center font-label-caps text-label-caps cursor-pointer" title="User Profile">
+        JK
+      </div>
+</div>
+</header>
+<!-- Main Workspace Canvas -->
+<main class="ml-[280px] pt-16 min-h-screen bg-background">
+<div class="px-container-margin py-8 max-w-[1440px] mx-auto">
+<!-- Main Header -->
+<div class="flex items-center justify-between">
+<h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">오토런</h1>
+<button class="bg-primary-container hover:bg-primary text-on-primary px-4 py-2.5 rounded-lg font-body-sm text-body-sm font-semibold transition-colors flex items-center gap-1.5 active:scale-[0.98]" type="button">
+<span>+ 오토런 세션 생성</span>
+</button>
+</div>
+<!-- Compact Filter Row -->
+<div class="flex items-center gap-2 mt-5 pb-6 border-b border-outline-variant/60" id="filter-bar">
+<button class="filter-pill px-3.5 py-1.5 rounded-full font-body-sm text-body-sm font-semibold bg-primary-container text-on-primary transition-colors" data-filter="all" type="button">
+          전체
+        </button>
+<button class="filter-pill px-3.5 py-1.5 rounded-full font-body-sm text-body-sm font-medium bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:border-outline transition-colors" data-filter="running" type="button">
+          실행 중
+        </button>
+<button class="filter-pill px-3.5 py-1.5 rounded-full font-body-sm text-body-sm font-medium bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:border-outline transition-colors" data-filter="paused" type="button">
+          일시정지
+        </button>
+<button class="filter-pill px-3.5 py-1.5 rounded-full font-body-sm text-body-sm font-medium bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:border-outline transition-colors" data-filter="completed" type="button">
+          완료
+        </button>
+<button class="filter-pill px-3.5 py-1.5 rounded-full font-body-sm text-body-sm font-medium bg-surface-container-lowest border border-outline-variant text-secondary hover:text-on-surface hover:border-outline transition-colors" data-filter="ended" type="button">
+          종료
+        </button>
+</div>
+<!-- 3-Column Session Card Grid -->
+<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter mt-6" id="session-grid">
+<!-- Card 1: 인증 기능 개선 -->
+<a class="session-card group bg-surface-container-lowest border border-outline-variant rounded-xl p-5 hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all flex flex-col justify-between" data-state="running" href="#">
+<div>
+<!-- Top: Title + State Pill + Chevron -->
+<div class="flex items-start justify-between gap-3">
+<h2 class="font-body-lg text-body-lg font-semibold text-on-surface group-hover:text-primary transition-colors leading-snug">
+                인증 기능 개선
+              </h2>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="px-2.5 py-0.5 rounded-full font-label-caps text-label-caps bg-primary-fixed text-on-primary-fixed">
+                  실행 중
+                </span>
+<span class="material-symbols-outlined text-secondary group-hover:text-primary group-hover:translate-x-0.5 transition-all" style="font-size: 18px;">chevron_right</span>
+</div>
+</div>
+<!-- Progress -->
+<div class="mt-4">
+<div class="flex items-center justify-between font-body-sm text-body-sm mb-1.5">
+<span class="text-secondary font-medium">진행률</span>
+<span class="text-on-surface font-semibold">2/5 WI 완료</span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 40%;"></div>
+</div>
+</div>
+<!-- Body: Current Work Block -->
+<div class="mt-4 h-[196px] flex flex-col justify-start"><div class="relative flex flex-col gap-3.5 pl-6"><div class="absolute left-[7px] top-[9px] bottom-[9px] w-px bg-outline-variant/70"></div><div class="relative"><div class="absolute -left-6 top-1 w-4 h-4 flex items-center justify-center"><span class="absolute w-4 h-4 rounded-full bg-primary-container/25 animate-pulse-halo"></span><span class="relative w-3.5 h-3.5 rounded-full bg-primary-fixed border border-primary/40 flex items-center justify-center"><span class="w-2 h-2 rounded-full bg-primary-container"></span></span></div><div class="font-body-md text-body-md font-semibold text-on-surface leading-snug">토큰 검증 구현</div><div class="font-body-sm text-body-sm text-on-surface-variant truncate mt-0.5">발급된 토큰의 유효성을 검증</div><div class="font-body-sm text-body-sm text-secondary mt-0.5">최종 검토 · <span class="font-code-md text-code-md text-on-surface-variant">gpt-6.2-sol</span></div></div><div class="relative flex items-center"><span class="absolute -left-6 top-1/2 -translate-y-1/2 w-4 flex justify-center"><span class="w-2 h-2 rounded-full bg-surface-container-lowest border border-outline-variant"></span></span><span class="font-body-sm text-body-sm font-medium text-secondary truncate">세션 만료 처리</span></div><div class="relative flex items-center"><span class="absolute -left-6 top-1/2 -translate-y-1/2 w-4 flex justify-center"><span class="w-2 h-2 rounded-full bg-surface-container-lowest border border-outline-variant"></span></span><span class="font-body-sm text-body-sm font-medium text-secondary truncate">회귀 테스트</span></div></div></div>
+</div>
+<!-- Footer -->
+<div class="mt-5 pt-3 border-t border-outline-variant/50 flex items-center justify-between font-body-sm text-body-sm text-secondary">
+<span>오늘 10:30</span>
+<span>32분 경과</span>
+</div>
+</a>
+<!-- Card 2: 오토런 복구 안정화 -->
+<a class="session-card group bg-surface-container-lowest border border-outline-variant rounded-xl p-5 hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all flex flex-col justify-between" data-state="running" href="#">
+<div>
+<!-- Top -->
+<div class="flex items-start justify-between gap-3">
+<h2 class="font-body-lg text-body-lg font-semibold text-on-surface group-hover:text-primary transition-colors leading-snug">
+                오토런 복구 안정화
+              </h2>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="px-2.5 py-0.5 rounded-full font-label-caps text-label-caps bg-primary-fixed text-on-primary-fixed">
+                  실행 중
+                </span>
+<span class="material-symbols-outlined text-secondary group-hover:text-primary group-hover:translate-x-0.5 transition-all" style="font-size: 18px;">chevron_right</span>
+</div>
+</div>
+<!-- Progress -->
+<div class="mt-4">
+<div class="flex items-center justify-between font-body-sm text-body-sm mb-1.5">
+<span class="text-secondary font-medium">진행률</span>
+<span class="text-on-surface font-semibold">1/4 WI 완료</span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 25%;"></div>
+</div>
+</div>
+<!-- Body: Current Work Block -->
+<div class="mt-4 h-[196px] flex flex-col justify-start"><div class="relative flex flex-col gap-3.5 pl-6"><div class="absolute left-[7px] top-[9px] bottom-[9px] w-px bg-outline-variant/70"></div><div class="relative"><div class="absolute -left-6 top-1 w-4 h-4 flex items-center justify-center"><span class="absolute w-4 h-4 rounded-full bg-primary-container/25 animate-pulse-halo"></span><span class="relative w-3.5 h-3.5 rounded-full bg-primary-fixed border border-primary/40 flex items-center justify-center"><span class="w-2 h-2 rounded-full bg-primary-container"></span></span></div><div class="font-body-md text-body-md font-semibold text-on-surface leading-snug">중단된 Run 복구</div><div class="font-body-sm text-body-sm text-on-surface-variant truncate mt-0.5">중단 지점부터 실행 상태 복구</div><div class="font-body-sm text-body-sm text-secondary mt-0.5">일반 작업 · <span class="font-code-md text-code-md text-on-surface-variant">gpt-6.2-sol</span></div></div><div class="relative flex items-center"><span class="absolute -left-6 top-1/2 -translate-y-1/2 w-4 flex justify-center"><span class="w-2 h-2 rounded-full bg-surface-container-lowest border border-outline-variant"></span></span><span class="font-body-sm text-body-sm font-medium text-secondary truncate">재개 중복 요청 차단</span></div><div class="relative flex items-center"><span class="absolute -left-6 top-1/2 -translate-y-1/2 w-4 flex justify-center"><span class="w-2 h-2 rounded-full bg-surface-container-lowest border border-outline-variant"></span></span><span class="font-body-sm text-body-sm font-medium text-secondary truncate">복구 회귀 테스트</span></div></div></div>
+</div>
+<!-- Footer -->
+<div class="mt-5 pt-3 border-t border-outline-variant/50 flex items-center justify-between font-body-sm text-body-sm text-secondary">
+<span>오늘 10:45</span>
+<span>17분 경과</span>
+</div>
+</a>
+<!-- Card 3: 웹 콘솔 오류 안내 -->
+<a class="session-card group bg-surface-container-lowest border border-outline-variant rounded-xl p-5 hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all flex flex-col justify-between" data-state="paused" href="#">
+<div>
+<!-- Top -->
+<div class="flex items-start justify-between gap-3">
+<h2 class="font-body-lg text-body-lg font-semibold text-on-surface group-hover:text-primary transition-colors leading-snug">
+                웹 콘솔 오류 안내
+              </h2>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="px-2.5 py-0.5 rounded-full font-label-caps text-label-caps bg-tertiary-fixed text-on-tertiary-fixed-variant">
+                  일시정지
+                </span>
+<span class="material-symbols-outlined text-secondary group-hover:text-primary group-hover:translate-x-0.5 transition-all" style="font-size: 18px;">chevron_right</span>
+</div>
+</div>
+<!-- Progress -->
+<div class="mt-4">
+<div class="flex items-center justify-between font-body-sm text-body-sm mb-1.5">
+<span class="text-secondary font-medium">진행률</span>
+<span class="text-on-surface font-semibold">1/3 WI 완료</span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-on-tertiary-fixed-variant rounded-full" style="width: 33%;"></div>
+</div>
+</div>
+<!-- Body: Current Work + Paused Reason -->
+<div class="mt-4 h-[196px] flex flex-col justify-start"><div class="relative flex flex-col gap-3.5 pl-6"><div class="absolute left-[7px] top-[9px] bottom-[9px] w-px bg-outline-variant/70"></div><div class="relative"><div class="absolute -left-6 top-1 w-4 h-4 flex items-center justify-center"><span class="relative w-3.5 h-3.5 rounded-full bg-tertiary-fixed border border-on-tertiary-fixed-variant/40 flex items-center justify-center"><span class="w-2 h-2 rounded-full bg-on-tertiary-fixed-variant"></span></span></div><div class="font-body-md text-body-md font-semibold text-on-surface leading-snug">검증 근거 복구</div><div class="font-body-sm text-body-sm text-on-surface-variant truncate mt-0.5">누락된 검증 근거 아티팩트 복구</div><div class="font-body-sm text-body-sm text-secondary mt-0.5">일반 작업 · <span class="font-code-md text-code-md text-on-surface-variant">gpt-6.2-sol</span></div><div class="font-body-sm text-body-sm font-medium text-on-error-container bg-error-container/50 border border-error/20 rounded px-2 py-0.5 mt-1.5 truncate">일시정지 사유: Review Plan 저장 실패</div></div><div class="relative flex items-center"><span class="absolute -left-6 top-1/2 -translate-y-1/2 w-4 flex justify-center"><span class="w-2 h-2 rounded-full bg-surface-container-lowest border border-outline-variant"></span></span><span class="font-body-sm text-body-sm font-medium text-secondary truncate">오류 메시지 개선</span></div></div></div>
+</div>
+<!-- Footer -->
+<div class="mt-5 pt-3 border-t border-outline-variant/50 flex items-center justify-between font-body-sm text-body-sm text-secondary">
+<span>오늘 09:40</span>
+<span>1시간 12분 경과</span>
+</div>
+</a>
+<!-- Card 4: 설치기 업데이트 검증 -->
+<a class="session-card group bg-surface-container-lowest border border-outline-variant rounded-xl p-5 hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all flex flex-col justify-between" data-state="completed" href="#">
+<div>
+<!-- Top -->
+<div class="flex items-start justify-between gap-3">
+<h2 class="font-body-lg text-body-lg font-semibold text-on-surface group-hover:text-primary transition-colors leading-snug">
+                설치기 업데이트 검증
+              </h2>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="px-2.5 py-0.5 rounded-full font-label-caps text-label-caps bg-secondary-container text-on-secondary-fixed">
+                  완료
+                </span>
+<span class="material-symbols-outlined text-secondary group-hover:text-primary group-hover:translate-x-0.5 transition-all" style="font-size: 18px;">chevron_right</span>
+</div>
+</div>
+<!-- Progress -->
+<div class="mt-4">
+<div class="flex items-center justify-between font-body-sm text-body-sm mb-1.5">
+<span class="text-secondary font-medium">진행률</span>
+<span class="text-on-surface font-semibold">3/3 WI 완료</span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 100%;"></div>
+</div>
+</div>
+<!-- Body: Status Block -->
+<div class="mt-4 h-[196px] flex flex-col justify-start"><div class="p-3 rounded-lg bg-surface-container-low border border-outline-variant/60 flex items-center gap-2"><span class="material-symbols-outlined text-primary-container" style="font-size: 18px;">check_circle</span><span class="font-body-md text-body-md font-medium text-on-surface">PR 게시 완료 <span class="font-code-md text-code-md text-primary">#128</span></span></div></div>
+</div>
+<!-- Footer -->
+<div class="mt-5 pt-3 border-t border-outline-variant/50 flex items-center justify-between font-body-sm text-body-sm text-secondary">
+<span>어제 18:20</span>
+<span>24분 소요</span>
+</div>
+</a>
+<!-- Card 5: README 개선 -->
+<a class="session-card group bg-surface-container-lowest border border-outline-variant rounded-xl p-5 hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all flex flex-col justify-between" data-state="completed" href="#">
+<div>
+<!-- Top -->
+<div class="flex items-start justify-between gap-3">
+<h2 class="font-body-lg text-body-lg font-semibold text-on-surface group-hover:text-primary transition-colors leading-snug">
+                README 개선
+              </h2>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="px-2.5 py-0.5 rounded-full font-label-caps text-label-caps bg-secondary-container text-on-secondary-fixed">
+                  완료
+                </span>
+<span class="material-symbols-outlined text-secondary group-hover:text-primary group-hover:translate-x-0.5 transition-all" style="font-size: 18px;">chevron_right</span>
+</div>
+</div>
+<!-- Progress -->
+<div class="mt-4">
+<div class="flex items-center justify-between font-body-sm text-body-sm mb-1.5">
+<span class="text-secondary font-medium">진행률</span>
+<span class="text-on-surface font-semibold">2/2 WI 완료</span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 100%;"></div>
+</div>
+</div>
+<!-- Body: Status Block -->
+<div class="mt-4 h-[196px] flex flex-col justify-start"><div class="p-3 rounded-lg bg-error-container/50 border border-error/20"><div class="flex items-center gap-1.5 font-body-md text-body-md font-semibold text-on-error-container"><span class="material-symbols-outlined" style="font-size: 18px;">error</span><span>PR 게시 실패</span></div><div class="font-body-sm text-body-sm text-on-error-container mt-0.5">원격 저장소 인증 오류</div></div></div>
+</div>
+<!-- Footer -->
+<div class="mt-5 pt-3 border-t border-outline-variant/50 flex items-center justify-between font-body-sm text-body-sm text-secondary">
+<span>어제 16:10</span>
+<span>15분 소요</span>
+</div>
+</a>
+<!-- Card 6: 의존성 점검 -->
+<a class="session-card group bg-surface-container-lowest border border-outline-variant rounded-xl p-5 hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all flex flex-col justify-between" data-state="pending" href="#">
+<div>
+<!-- Top -->
+<div class="flex items-start justify-between gap-3">
+<h2 class="font-body-lg text-body-lg font-semibold text-on-surface group-hover:text-primary transition-colors leading-snug">
+                의존성 점검
+              </h2>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="px-2.5 py-0.5 rounded-full font-label-caps text-label-caps bg-surface-container-high text-secondary">
+                  시작 대기
+                </span>
+<span class="material-symbols-outlined text-secondary group-hover:text-primary group-hover:translate-x-0.5 transition-all" style="font-size: 18px;">chevron_right</span>
+</div>
+</div>
+<!-- Progress -->
+<div class="mt-4">
+<div class="flex items-center justify-between font-body-sm text-body-sm mb-1.5">
+<span class="text-secondary font-medium">진행률</span>
+<span class="text-on-surface font-semibold">0/2 WI 완료</span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-secondary rounded-full" style="width: 0%;"></div>
+</div>
+</div>
+<!-- Body: Status Block -->
+<div class="mt-4 h-[196px] flex flex-col justify-start"><div class="p-3 rounded-lg bg-surface-container-low border border-outline-variant/60 flex items-center gap-2"><span class="material-symbols-outlined text-secondary" style="font-size: 18px;">schedule</span><span class="font-body-md text-body-md text-secondary">첫 WI 실행 대기</span></div></div>
+</div>
+<!-- Footer -->
+<div class="mt-5 pt-3 border-t border-outline-variant/50 flex items-center justify-between font-body-sm text-body-sm text-secondary">
+<span>오늘 11:02</span>
+<span>0분 경과</span>
+</div>
+</a>
+</div>
+</div>
+</main>
+<script>
+    const filterPills = document.querySelectorAll('.filter-pill');
+    const sessionCards = document.querySelectorAll('.session-card');
+
+    filterPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        const filter = pill.getAttribute('data-filter');
+
+        filterPills.forEach(p => {
+          p.classList.remove('bg-primary-container', 'text-on-primary', 'font-semibold');
+          p.classList.add('bg-surface-container-lowest', 'border', 'border-outline-variant', 'text-secondary', 'font-medium');
+        });
+        pill.classList.remove('bg-surface-container-lowest', 'border', 'border-outline-variant', 'text-secondary', 'font-medium');
+        pill.classList.add('bg-primary-container', 'text-on-primary', 'font-semibold');
+
+        sessionCards.forEach(card => {
+          const state = card.getAttribute('data-state');
+          if (filter === 'all' || state === filter) {
+            card.classList.remove('hidden');
+          } else {
+            card.classList.add('hidden');
+          }
+        });
+      });
+    });
+  </script>
+</body></html>

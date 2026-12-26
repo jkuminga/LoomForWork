@@ -3,7 +3,7 @@
   "databases": {
     "state.db": {
       "user_version": 2,
-      "sha256": "22fd04bc4a4dedab426935664d90f5702468fa1ed64f6fca5c62e3fa354ea106"
+      "sha256": "2b22da5d5fe932661dc3e69a6bac88253accfd04fce503a996d3d784a534a05b"
     },
     "memorygraph.db": {
       "user_version": 1,

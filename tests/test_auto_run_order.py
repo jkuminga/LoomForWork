@@ -23,6 +23,47 @@ class AutoRunOrderTests(unittest.TestCase):
     def create(self, items):
         return auto_run.create_ordered_session(self.db, items, self.root)
 
+    def test_console_trust_uses_flag_for_worktree_inside_git_directory(self):
+        database = self.root / ".git" / "harness-data" / "state.db"
+        state_store.initialize_database(database)
+        wi = state_store.create_ready_work_item(
+            title="Trust", kind="verification", goal="Verify trust",
+            next_action="Verify", acceptance_criteria=["Verified"],
+            actor="test", database_path=database,
+        )["id"]
+        session = auto_run.queue_session(database, [(wi, "model")], self.root)
+        worktree = database.parent / "auto-run" / "worktrees" / session
+        hook = worktree / "lfw/src/harness/hooks/user_prompt_submit.py"
+        hook.parent.mkdir(parents=True)
+        hook.write_text("auto_run.claim_request(")
+        with patch.dict("os.environ", {"HARNESS_AUTO_RUN_CODEX_ARGS": "[]"}):
+            args = auto_run._console_codex_args(database, session)
+        self.assertEqual(args.count("--trust"), 1)
+        self.assertFalse(any(arg.startswith("projects.") for arg in args))
+        with patch.dict("os.environ", {"HARNESS_AUTO_RUN_CODEX_ARGS": '["--trust"]'}):
+            self.assertEqual(auto_run._console_codex_args(database, session).count("--trust"), 1)
+
+    def test_saved_reasoning_effort_is_passed_to_codex(self):
+        session = auto_run.queue_session(
+            self.db, [(self.a, "gpt-6.2-sol")], self.root,
+            reasoning_efforts={self.a: "high"},
+        )
+        auto_run._claim_queued_session(self.db, session)
+        with (
+            patch.object(auto_run, "_check_branch"),
+            patch.object(auto_run, "_clean_base", return_value="base"),
+            patch.object(auto_run.subprocess, "Popen", side_effect=OSError("mock launch")) as launch,
+        ):
+            with self.assertRaisesRegex(OSError, "mock launch"):
+                auto_run.run_turn(self.db, session, self.a)
+        command = launch.call_args.args[0]
+        self.assertIn('model_reasoning_effort="high"', command)
+        self.assertEqual(command[-1], f"a/ {self.a}")
+        with state_store._transaction(self.db) as db:
+            self.assertEqual(db.execute(
+                "SELECT reasoning_effort FROM auto_run_session_items WHERE session_id = ?", (session,),
+            ).fetchone()[0], "high")
+
     def test_registration_is_ordered_and_rejects_overlapping_active_assignments(self):
         with self.assertRaisesRegex(state_store.ConflictError, "Duplicate WorkItem"):
             self.create([(self.a, "model-a"), (self.a, "model-b")])

@@ -70,7 +70,7 @@ def _publication_context(db, session_id: str) -> tuple[dict, list[dict]]:
         raise state_store.ConflictError("완료된 세션만 PR을 게시할 수 있습니다.")
     items = [dict(row) for row in db.execute(
         """
-        SELECT i.*, w.title, w.status AS wi_status FROM auto_run_session_items i
+        SELECT i.*, w.title, w.goal, w.status AS wi_status FROM auto_run_session_items i
         JOIN work_items w ON w.id = i.work_item_id
         WHERE i.session_id = ? ORDER BY i.sort_order
         """, (session_id,),
@@ -106,6 +106,7 @@ def _body(session: dict, items: list[dict]) -> str:
              "## WI별 작업 결과"]
     for item in items:
         lines += ["", f"### {item['sort_order']}. {item['title']} (`{item['work_item_id']}`)",
+                  f"- 작업 목표: {' '.join(item['goal'].split())}",
                   f"- 완료 상태: {item['wi_status']}",
                   f"- 커밋: `{item['commit_id']}`" if item["commit_id"] else "- 커밋: 변경 없음"]
         for run in item["runs"]:

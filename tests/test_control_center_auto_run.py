@@ -25,6 +25,7 @@ class ControlCenterAutoRunTests(unittest.TestCase):
 
     def test_concurrent_start_saves_and_launches_one_session(self):
         barrier = Barrier(2)
+        self.payload["name"] = "  인증 기능 개선  "
 
         def start(_):
             barrier.wait()
@@ -37,16 +38,40 @@ class ControlCenterAutoRunTests(unittest.TestCase):
         self.assertEqual([success.status_code, conflict.status_code], [201, 409])
         session = success.json()
         self.assertEqual(session["status"], "queued")
+        self.assertEqual(session["name"], "인증 기능 개선")
         self.assertIn(self.wi, conflict.json()["error"]["message"])
         launch.assert_called_once_with(self.database.resolve(), session["id"], self.root / "memorygraph.db")
         overview = self.client.get("/api/auto-run").json()
         self.assertEqual(len(overview["sessions"]), 1)
+        self.assertEqual(overview["sessions"][0]["name"], "인증 기능 개선")
+        self.assertEqual(overview["sessions"][0]["total_wi_count"], 1)
+        self.assertEqual(overview["sessions"][0]["completed_wi_count"], 0)
+        self.assertEqual([item["work_item_id"] for item in overview["sessions"][0]["timeline_items"]], [self.wi])
+        self.assertEqual(self.client.get(f"/api/auto-run/sessions/{session['id']}").json()["name"], "인증 기능 개선")
         self.assertEqual(overview["work_items"][0]["assigned_session_id"], session["id"])
         with self.assertRaisesRegex(state_store.ConflictError, "require --start-session"):
             auto_run.resume_session(self.database, session["id"])
         self.assertEqual(auto_run._claim_queued_session(self.database, session["id"]), self.wi)
         with self.assertRaises(state_store.ConflictError):
             auto_run._claim_queued_session(self.database, session["id"])
+
+    def test_overview_card_preview_counts_completed_and_limits_ordered_wis(self):
+        wis = [self.wi] + [state_store.create_ready_work_item(
+            title=f"Work {number}", kind="verification", goal=f"Goal {number}",
+            next_action="Verify", acceptance_criteria=["Verified"], actor="test", database_path=self.database,
+        )["id"] for number in range(1, 5)]
+        session = auto_run.create_ordered_session(self.database, [(wi, "test-model") for wi in wis], self.root)
+        with state_store._transaction(self.database) as db:
+            db.execute("UPDATE auto_run_session_items SET status = 'completed' WHERE session_id = ? AND sort_order = 1", (session,))
+            db.execute("UPDATE auto_run_session_items SET status = 'running' WHERE session_id = ? AND sort_order = 2", (session,))
+            item = auto_run._owned_ready_item(db, session, wis[1])
+            auto_run._register_request(db, item, "final_check")
+        card = self.client.get("/api/auto-run").json()["sessions"][0]
+        self.assertEqual((card["completed_wi_count"], card["total_wi_count"]), (1, 5))
+        self.assertEqual([item["work_item_id"] for item in card["timeline_items"]], wis[1:4])
+        self.assertEqual(card["timeline_items"][0]["request_kind"], "final_check")
+        self.assertEqual(card["timeline_items"][0]["goal"], "Goal 1")
+        self.assertIsNone(card["elapsed_until"])
 
     def test_ready_and_draft_can_be_queued_in_one_ordered_session(self):
         draft = state_store.create_draft_work_item(
@@ -65,6 +90,7 @@ class ControlCenterAutoRunTests(unittest.TestCase):
             response = self.client.post("/api/auto-run/sessions", json=payload)
             duplicate = self.client.post("/api/auto-run/sessions", json={"items": payload["items"][:1]})
         self.assertEqual(response.status_code, 201)
+        self.assertIsNone(response.json()["name"])
         self.assertEqual(duplicate.status_code, 409)
         launch.assert_called_once()
         self.assertEqual([i["work_item_id"] for i in response.json()["items"]], [draft, self.wi])

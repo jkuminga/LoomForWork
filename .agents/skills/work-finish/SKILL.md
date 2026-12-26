@@ -24,9 +24,9 @@ description: 활성 Run이 있는 프로젝트 작업의 최종 답변 전에 Po
 
 모든 EVT를 `artifact_evidence`(결과와 AC 근거), `artifact_only`(결과만), `exclude`(제외)로 분류한다. 새 계획은 `schema_version=2`, `run_id`, `work_item_id`, `snapshot_max_seq`, `decisions`, `excluded_event_ids` 형식으로 `save_review_plan(run_id, plan)`에 저장한다. `decisions`에는 등록할 EVT만 `event_id/decision/reason/artifact/evidence`로 기록하고, 제외할 EVT는 `excluded_event_ids`에 ID만 넣는다. Artifact에는 `kind/verification_status/summary/uri`, Evidence에는 `criterion_id/result/note/reason`을 넣는다. 두 목록의 합집합이 스냅샷의 모든 EVT를 정확히 한 번씩 포함해야 한다. 도구가 파일 형식·Run/WI 소속·AC 연결·전체 포함 여부를 검증한다.
 
-기존 계획은 `get_review_plan()`으로 읽어 재사용한다. 누락된 목록·저장 실패·손상된 JSON은 원인을 알리고 계획 없이 A/E 등록을 시작하지 않는다. JSON은 최초 목록의 스냅샷 경계로 고정하며, 이후 EVT를 추가해 재생성하지 않는다.
+기존 계획은 `get_review_plan()`으로 읽어 재사용한다. 새 계획 저장이 유효성 검사에서 거절되면 MCP 오류에 나온 필드·허용 값·EVT ID를 확인하고 동일한 스냅샷의 잘못된 입력만 최대 1회 수정해 재시도한다. 예를 들어 검증 실행의 Artifact `kind`는 `test_run`, 성공 `verification_status`와 Evidence `result`는 `passed`, 실행 URI는 `command:python:20261223T015000Z` 형식이다(선택적 접미사는 `-abcdef`처럼 하이픈으로 연결). 누락된 목록·저장 실패·손상된 JSON은 원인을 알리고 계획 없이 A/E 등록을 시작하지 않는다. 저장된 JSON은 최초 목록의 스냅샷 경계로 고정하며, 이후 EVT를 추가해 재생성하지 않는다.
 
-계획을 확보하지 못한 경우 기억 후보 처리는 가능한 범위에서 수행하고, 계획 적용·검토 마감 단계를 생략해 `interrupted`로 종료한다. 원래 EVT 요약은 복구를 위해 보존한다.
+계획을 확보하지 못한 경우 기억 후보 처리는 가능한 범위에서 수행하고, 계획 적용·검토 마감 단계를 생략해 `interrupted`로 종료한다. 원래 EVT 요약은 복구를 위해 보존한다. `finish_work()`의 `termination_reason`에는 실패한 도구 이름, MCP가 반환한 구체적인 오류 메시지, 미검토 EVT ID를 기록하고 사용자에게도 같은 원인을 설명한다. 오토런 워커는 이 값을 세션 일시정지 사유로 사용한다.
 
 ## 3. 계획 적용
 
@@ -48,7 +48,7 @@ pending 후보가 남아도 Run 종료는 계속 진행한다. 남은 후보 수
 
 `finalize_review_plan()`의 반환값에서 `ae_complete`, `unreviewed_event_ids`, `inconsistent_event_ids`를 확인한다. `ae_complete=true`이고 두 ID 목록이 비어 있으면 이 결과로 마감을 확정하고 `get_run_review_status()`를 다시 호출하지 않는다. 마감 호출이 실패해 결과를 받지 못했거나 미검토·불일치가 남았을 때만 `get_run_review_status(run_id)`로 상태를 재조회한다. JSON과 실제 DB 결과를 대조해 수정 가능한 오류를 바로잡은 뒤, 누락된 A/E 또는 검토 트랜잭션만 **최대 1회** 재시도한다. 재시도 후 상태를 다시 읽으며 새로운 A/E 후보를 추론하거나 JSON을 재작성하지 않는다. 검토 트랜잭션이 실패해 `ae_complete`를 받지 못했다면 `get_run_review_context()`로 계획의 A/E 저장 여부를 대조한다.
 
-계획된 A/E 등록이 끝내 실패하면 `interrupted`로 종료한다. A/E가 모두 저장됐고 검토 완료 표시만 실패했다면 Run은 `progressed`로 종료할 수 있다. 미검토 ID·실패 이유·보존된 JSON 및 같은 WI를 다음 `w/`에서 빠르게 재선택해 복구할 필요성을 사용자에게 알린다.
+계획된 A/E 등록이 끝내 실패하면 실패한 도구와 MCP 오류의 구체적인 원인 및 EVT ID를 `termination_reason`에 기록하고 `interrupted`로 종료한다. A/E가 모두 저장됐고 검토 완료 표시만 실패했다면 Run은 `progressed`로 종료할 수 있다. 미검토 ID·실패 이유·보존된 JSON 및 같은 WI를 다음 `w/`에서 빠르게 재선택해 복구할 필요성을 사용자에게 알린다.
 
 ## 6. Outcome 선택
 

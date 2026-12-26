@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -13,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import auto_run, auto_run_publish, shared_paths, state_store
+from . import codex_models
 
 
 class SessionItemRequest(BaseModel):
@@ -20,12 +22,14 @@ class SessionItemRequest(BaseModel):
 
     work_item_id: str = Field(min_length=1, max_length=80)
     model: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$")
+    reasoning_effort: str | None = Field(default=None, max_length=40, pattern=r"^[a-z][a-z0-9_-]*$")
 
 
 class SessionRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     items: list[SessionItemRequest] = Field(min_length=1)
+    name: str | None = Field(default=None, max_length=100)
 
 
 def _record_launch_failure(
@@ -122,17 +126,66 @@ def _pause_message(reason: str | None, last_request: sqlite3.Row | None) -> str 
     return "오토런 세션이 일시정지되었습니다. 상세 원인을 확인해 주세요."
 
 
+def _live_activity(log: Path, request_id: str) -> list[dict]:
+    """Read a bounded log tail and expose only recognized tool activity."""
+    try:
+        with log.open("rb") as stream:
+            start = max(0, stream.seek(0, os.SEEK_END) - 512 * 1024)
+            stream.seek(start)
+            data = stream.read(512 * 1024)
+    except OSError:
+        return []
+    lines = data.split(b"\n")
+    activity = {}
+    matched = False
+    tool_labels = {
+        "command_execution": "명령 실행", "mcp_tool_call": "MCP 도구 호출",
+        "tool_call": "도구 호출", "web_search": "웹 검색", "file_change": "파일 변경",
+    }
+    for line in lines[bool(start):-1]:
+        try:
+            event = json.loads(line)
+        except (ValueError, UnicodeError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        event_type = event.get("type")
+        if event_type == "harness.auto_run.turn_started":
+            matched = event.get("request_id") == request_id
+            activity.clear()
+        if not matched or event_type not in ("item.started", "item.updated", "item.completed"):
+            continue
+        item = event.get("item")
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            continue
+        label = tool_labels.get(item.get("type"))
+        if not label:
+            continue
+        if item["type"] == "file_change":
+            changes = item.get("changes")
+            if isinstance(changes, list) and len(changes) == 1 and isinstance(changes[0], dict):
+                path = changes[0].get("path")
+                if isinstance(path, str) and path:
+                    action = {"add": "생성", "delete": "삭제", "update": "수정"}.get(str(changes[0].get("kind")), "변경")
+                    label = f"{Path(path).name[:80]} {action}"
+        status = "running"
+        if event_type == "item.completed":
+            status = "failed" if item.get("status") == "failed" or item.get("exit_code") not in (None, 0) else "completed"
+        activity[item["id"]] = {"label": label, "status": status}
+    return list(activity.values())[-20:]
+
+
 def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
     session = state_store._require_row(
         db,
-        "SELECT id, status, branch_name, pause_reason, publish_status, pr_url, publish_error, created_at, updated_at, worker_pid, worker_process_started_at FROM auto_run_sessions WHERE id = ?",
+        "SELECT id, name, status, branch_name, pause_reason, publish_status, pr_url, publish_error, created_at, updated_at, worker_pid, worker_process_started_at FROM auto_run_sessions WHERE id = ?",
         (session_id,), "auto-run session",
     )
     items = [
         dict(row) for row in db.execute(
             """
-            SELECT i.work_item_id, i.sort_order, i.model, i.status, i.commit_id, i.codex_thread_id,
-                   w.title, w.status AS wi_status, r.id AS last_run_id, r.status AS last_run_status,
+            SELECT i.work_item_id, i.sort_order, i.model, i.reasoning_effort, i.status, i.commit_id, i.codex_thread_id,
+                   w.title, w.goal, w.is_draft, w.status AS wi_status, r.id AS last_run_id, r.status AS last_run_status,
                    r.summary AS last_run_summary, i.final_check_run_id, f.status AS final_check_status
             FROM auto_run_session_items i JOIN work_items w ON w.id = i.work_item_id
             LEFT JOIN runs r ON r.id = i.last_run_id
@@ -145,7 +198,7 @@ def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
     current = next((item for item in items if item["status"] != "completed"), None)
     last_request = db.execute(
         """
-        SELECT q.kind, r.status AS run_status, r.termination_reason
+        SELECT q.id, q.kind, q.run_id, q.status, r.status AS run_status, r.termination_reason
         FROM auto_run_execution_requests q LEFT JOIN runs r ON r.id = q.run_id
         WHERE q.session_id = ? AND q.work_item_id = ?
         ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1
@@ -177,8 +230,25 @@ def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
         ).fetchone()
         if previous is None or auto_run._process_status(previous["codex_pid"], previous["codex_process_started_at"]) != "exited":
             process_problem = "이전 최종 검토 프로세스의 종료 여부를 확인할 수 없습니다."
+    by_id = {item["work_item_id"]: item for item in items}
+    for item in items:
+        item["runs"] = []
+        item["criteria"] = []
+    for row in db.execute(
+        """SELECT q.work_item_id, q.kind, r.id, r.status, r.started_at, r.ended_at, r.summary
+           FROM auto_run_execution_requests q JOIN runs r ON r.id = q.run_id
+           WHERE q.session_id = ? ORDER BY r.started_at, q.rowid""", (session_id,),
+    ):
+        by_id[row["work_item_id"]]["runs"].append(dict(row))
+    for row in db.execute(
+        """SELECT a.work_item_id, a.description, a.status FROM acceptance_criteria a
+           JOIN auto_run_session_items i ON a.work_item_id = i.work_item_id
+           WHERE i.session_id = ? ORDER BY a.sort_order""", (session_id,),
+    ):
+        by_id[row["work_item_id"]]["criteria"].append(dict(row))
     return {
         **session, "items": items,
+        "current_request": dict(last_request) if last_request else None,
         "current_work_item_id": current["work_item_id"] if current else None,
         "pause_message": _pause_message(session["pause_reason"], last_request),
         "resume_kind": resume_kind,
@@ -190,9 +260,17 @@ def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
 def create_router() -> APIRouter:
     router = APIRouter(prefix="/api/auto-run")
 
+    @router.get("/models")
+    def models(request: Request) -> dict:
+        try:
+            return codex_models.list_models(request.app.state.project_root)
+        except (OSError, RuntimeError, TimeoutError, ValueError, KeyError) as error:
+            raise HTTPException(status_code=503, detail=f"Codex 모델 조회 실패: {error}") from error
+
     @router.get("")
     def overview(request: Request) -> dict:
         database = request.app.state.database_path
+        auto_run.reconcile_worker_exit(database)
         db = state_store.open_database(database)
         try:
             db.execute("BEGIN")
@@ -210,18 +288,51 @@ def create_router() -> APIRouter:
                 {**dict(row), "assigned_session_id": assignments.get(row["id"])}
                 for row in db.execute(
                     """
-                    SELECT id, title, status, is_draft FROM work_items
+                    SELECT id, title, goal, feature_id, status, is_draft FROM work_items
                     WHERE (is_draft = 0 AND status IN ('ready', 'in_progress')) OR (is_draft = 1 AND status = 'backlog') ORDER BY created_at, id
                     """
                 )
                 if row["is_draft"] or row["status"] == "ready" or row["id"] in assignments
             ]
+            features = [dict(row) for row in db.execute("SELECT id, title FROM features ORDER BY created_at, id")]
             sessions = [dict(row) for row in db.execute(
-                "SELECT id, status, created_at FROM auto_run_sessions ORDER BY created_at DESC, rowid DESC"
+                """
+                SELECT s.id, s.name, s.status, s.created_at, s.updated_at,
+                       s.pause_reason, s.publish_status, s.pr_url, s.publish_error,
+                       COUNT(i.work_item_id) AS total_wi_count,
+                       COUNT(CASE WHEN i.status = 'completed' THEN 1 END) AS completed_wi_count,
+                       CASE WHEN s.status = 'completed' THEN COALESCE(MAX(i.updated_at), s.updated_at)
+                            WHEN s.status IN ('paused', 'cancelled') THEN s.updated_at END AS elapsed_until
+                FROM auto_run_sessions s LEFT JOIN auto_run_session_items i ON i.session_id = s.id
+                GROUP BY s.id ORDER BY s.created_at DESC, s.rowid DESC
+                """
             )]
+            timelines = {session["id"]: [] for session in sessions}
+            for row in db.execute(
+                """
+                WITH upcoming AS (
+                    SELECT i.*, ROW_NUMBER() OVER (PARTITION BY i.session_id ORDER BY
+                        CASE WHEN s.status = 'completed' THEN -i.sort_order ELSE i.sort_order END) AS position,
+                        s.status AS session_status
+                    FROM auto_run_session_items i JOIN auto_run_sessions s ON s.id = i.session_id
+                    WHERE i.status <> 'completed' OR s.status = 'completed'
+                )
+                SELECT u.session_id, u.work_item_id, u.status, u.model, u.reasoning_effort, w.title, w.goal, w.is_draft,
+                       (SELECT q.kind FROM auto_run_execution_requests q
+                        WHERE q.session_id = u.session_id AND q.work_item_id = u.work_item_id
+                        ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1) AS request_kind
+                FROM upcoming u JOIN work_items w ON w.id = u.work_item_id
+                WHERE u.position <= CASE WHEN u.session_status = 'completed' THEN 1 ELSE 3 END
+                ORDER BY u.session_id, u.position
+                """
+            ):
+                item = dict(row)
+                timelines[item.pop("session_id")].append(item)
+            for session in sessions:
+                session["timeline_items"] = timelines[session["id"]]
         finally:
             db.close()
-        return {"work_items": items, "sessions": sessions}
+        return {"work_items": items, "features": features, "sessions": sessions}
 
     @router.get("/sessions/{session_id}")
     def detail(session_id: str, request: Request) -> dict:
@@ -229,7 +340,24 @@ def create_router() -> APIRouter:
         db = state_store.open_database(request.app.state.database_path)
         try:
             db.execute("BEGIN")
-            return _session_detail(db, session_id)
+            session = _session_detail(db, session_id)
+            latest = session["current_request"]
+            session["activity"] = _live_activity(
+                request.app.state.database_path.parent / "auto-run" / "logs" / f"{session['id']}.log",
+                latest["id"],
+            ) if latest and session["status"] in ("running", "pause_requested", "paused") else []
+            if latest and not session["activity"] and latest["run_id"]:
+                session["activity"] = [dict(row) for row in db.execute(
+                    """SELECT tool_family AS label, status FROM (
+                           SELECT tool_family, status, run_seq FROM run_tool_events
+                           WHERE run_id = ? ORDER BY run_seq DESC LIMIT 20
+                       ) ORDER BY run_seq""", (latest["run_id"],),
+                )]
+            if session["status"] == "paused":
+                for row in session["activity"]:
+                    if row["status"] == "running":
+                        row["status"] = "interrupted"
+            return session
         finally:
             db.close()
 
@@ -244,7 +372,8 @@ def create_router() -> APIRouter:
         database = request.app.state.database_path.resolve()
         session_id = auto_run.queue_session(
             database, [(item.work_item_id, item.model) for item in payload.items],
-            request.app.state.project_root,
+            request.app.state.project_root, name=payload.name,
+            reasoning_efforts={item.work_item_id: item.reasoning_effort for item in payload.items},
         )
         _launch_worker(database, session_id, request.app.state.memory_database_path)
         return detail(session_id, request)

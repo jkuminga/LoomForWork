@@ -603,25 +603,30 @@ def create_ordered_session(
 
 
 def queue_session(
-    database_path: str | Path, items: Sequence[tuple[str, str]], project_root: Path,
+    database_path: str | Path, items: Sequence[tuple[str, str]], project_root: Path, *, name: str | None = None,
+    reasoning_efforts: dict[str, str | None] | None = None,
 ) -> str:
     """Reserve the WI list and the session's future Git worktree before spawning."""
     session_id = str(uuid4())
     worktree = Path(database_path).resolve().parent / "auto-run" / "worktrees" / session_id
     return _save_session(
         database_path, items, session_id, worktree, f"auto-run/{session_id}",
-        source_path=project_root,
+        source_path=project_root, name=name, reasoning_efforts=reasoning_efforts,
     )
 
 
 def _save_session(
-    database_path, items, session_id, worktree, branch_name, worker=None, *, source_path=None,
+    database_path, items, session_id, worktree, branch_name, worker=None, *, source_path=None, name=None, reasoning_efforts=None,
 ) -> str:
     """Claim every eligible WorkItem and store its order in one transaction."""
     if not items or any(not wi.strip() or not model.strip() for wi, model in items):
         raise state_store.ConflictError("Every auto-run item requires a WorkItem ID and model")
     if len({wi for wi, _ in items}) != len(items):
         raise state_store.ConflictError("Duplicate WorkItem in auto-run session")
+    if name is not None:
+        name = name.strip() or None
+        if name is not None and len(name) > 100:
+            raise state_store.ConflictError("Auto-run session name must be at most 100 characters")
     pid, started_at = worker or (None, None)
     session_status = "running" if worker else "queued"
     now = state_store._utc_now()
@@ -645,18 +650,19 @@ def _save_session(
         db.execute(
             """
             INSERT INTO auto_run_sessions
-              (id, status, worktree_path, branch_name, source_path, worker_pid, worker_process_started_at, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+              (id, status, worktree_path, branch_name, source_path, worker_pid, worker_process_started_at, created_at, updated_at, name)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (session_id, session_status, str(Path(worktree).resolve()), branch_name, source_path and str(source_path),
-             pid, started_at, now, now),
+             pid, started_at, now, now, name),
         )
         db.executemany(
             """
-            INSERT INTO auto_run_session_items (session_id, work_item_id, sort_order, model, updated_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO auto_run_session_items (session_id, work_item_id, sort_order, model, updated_at, reasoning_effort)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            [(session_id, wi, order, model, now) for order, (wi, model) in enumerate(items, start=1)],
+            [(session_id, wi, order, model, now, (reasoning_efforts or {}).get(wi))
+             for order, (wi, model) in enumerate(items, start=1)],
         )
     return session_id
 
@@ -722,9 +728,10 @@ def _console_codex_args(database_path: Path, session_id: str) -> list[str]:
         raise state_store.ConflictError("HARNESS_AUTO_RUN_CODEX_ARGS must be a JSON array") from error
     if not isinstance(configured, list) or any(not isinstance(arg, str) for arg in configured):
         raise state_store.ConflictError("HARNESS_AUTO_RUN_CODEX_ARGS must be a JSON array of strings")
+    if "--trust" not in configured:
+        configured.append("--trust")
     return [
         *configured,
-        "-c", f"projects.{json.dumps(str(worktree))}.trust_level='trusted'",
         "-c", "mcp_servers.harness-state.command='uv'",
         "-c", 'mcp_servers.harness-state.args=["run","python","-m","src.harness.mcp_server"]',
         "-c", 'mcp_servers.harness-state.env_vars=["HARNESS_STATE_DB","HARNESS_AUTO_RUN_REQUEST_ID"]',
@@ -792,6 +799,8 @@ def run_turn(
 
     thread_id = item["codex_thread_id"]
     command = ["codex", "exec", "--json", "--model", item["model"], *codex_args]
+    if item["reasoning_effort"]:
+        command += ["-c", f'model_reasoning_effort="{item["reasoning_effort"]}"']
     if thread_id:
         command += ["resume", thread_id]
     command.append(f"a/ {work_item_id}")
@@ -816,6 +825,7 @@ def run_turn(
         with ExitStack() as stack:
             with state_store._transaction(database_path) as db:
                 _owned_ready_item(db, session_id, work_item_id, allow_draft=not is_final_check)
+                print(json.dumps({"type": "harness.auto_run.turn_started", "request_id": request_id}), flush=True)
                 child = stack.enter_context(subprocess.Popen(
                     command, cwd=item["worktree_path"], env=env, text=True,
                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

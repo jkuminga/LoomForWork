@@ -1,5 +1,6 @@
 BEGIN;
 
+-- The last column matches SQLite's ALTER TABLE ADD COLUMN representation.
 CREATE TABLE IF NOT EXISTS auto_run_sessions (
   id TEXT PRIMARY KEY,
   status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'pause_requested', 'paused', 'completed', 'cancelled')),
@@ -14,7 +15,7 @@ CREATE TABLE IF NOT EXISTS auto_run_sessions (
   publish_error TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
-);
+, name TEXT CHECK (name IS NULL OR length(trim(name)) BETWEEN 1 AND 100));
 
 CREATE TABLE IF NOT EXISTS auto_run_session_items (
   session_id TEXT NOT NULL REFERENCES auto_run_sessions(id),
@@ -27,7 +28,7 @@ CREATE TABLE IF NOT EXISTS auto_run_session_items (
   codex_thread_id TEXT,
   last_run_id TEXT REFERENCES runs(id),
   final_check_run_id TEXT REFERENCES runs(id),
-  updated_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL, reasoning_effort TEXT CHECK (reasoning_effort IS NULL OR length(trim(reasoning_effort)) BETWEEN 1 AND 40),
   PRIMARY KEY (session_id, work_item_id),
   UNIQUE (session_id, sort_order)
 );

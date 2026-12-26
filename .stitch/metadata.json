@@ -1,0 +1,30 @@
+{
+  "projectId": "10266112507472461045",
+  "title": "Harness v2 Web Console MockUp",
+  "screens": [
+    {
+      "screenId": "c7c2981c1e49457780c785bcaa110dc5",
+      "title": "Harness v2 Auto-run — Session Overview",
+      "deviceType": "DESKTOP"
+    },
+    {
+      "screenId": "0500a1519d6f432c9858bc30573ebbaa",
+      "title": "Harness v2 Auto-run — Session Overview (WI Timeline)",
+      "deviceType": "DESKTOP"
+    },
+    {
+      "screenId": "f77ede3f36dc4f1c8ea8e4b8a9d604be",
+      "title": "Harness v2 Auto-run — Session Overview (WI Timeline Cards Final)",
+      "deviceType": "DESKTOP"
+    },
+    {
+      "screenId": "1a9e41a351f94f5c9bbd730291c12d90",
+      "title": "Harness v2 오토런 세션 생성",
+      "deviceType": "DESKTOP"
+    }
+  ],
+  "designSystem": {
+    "assetId": "81b57fda201243daae3fb8b33f6e22cd",
+    "title": "Harness v2"
+  }
+}

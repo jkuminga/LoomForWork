@@ -7,12 +7,23 @@ all state validation, transactions, and SQL remain in ``state_store.py``.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from . import review_plans, shared_paths, state_store
+
+
+def _review_plan_call(operation: Callable[..., dict[str, Any]], *args: Any, **kwargs: Any) -> dict[str, Any]:
+    try:
+        return operation(*args, **kwargs)
+    except state_store.StateStoreError as error:
+        raise ToolError(str(error)) from error
+    except OSError as error:
+        raise ToolError(f"Review Plan file operation failed: {error.strerror or type(error).__name__}") from error
 
 
 def create_server(
@@ -561,12 +572,12 @@ def create_server(
         Legacy schema_version=1 plans with per-event exclusions remain readable.
         Store before A/E writes.
         """
-        return review_plans.save_review_plan(run_id, plan, database_path=database_path)
+        return _review_plan_call(review_plans.save_review_plan, run_id, plan, database_path=database_path)
 
     @server.tool(name="get_review_plan")
     def get_review_plan(run_id: str) -> dict[str, Any]:
         """Read and validate an existing immutable plan; never recreate a damaged file."""
-        return review_plans.load_review_plan(run_id, database_path=database_path)
+        return _review_plan_call(review_plans.load_review_plan, run_id, database_path=database_path)
 
     @server.tool(name="apply_review_plan_event")
     def apply_review_plan_event(run_id: str, event_id: str) -> dict[str, Any]:
@@ -575,7 +586,7 @@ def create_server(
         The immutable Review Plan supplies every stored value. Repeating a
         partially applied event reuses its Artifact and Evidence.
         """
-        return review_plans.apply_review_plan_event(run_id, event_id, database_path=database_path)
+        return _review_plan_call(review_plans.apply_review_plan_event, run_id, event_id, database_path=database_path)
 
     @server.tool(name="finalize_review_plan")
     def finalize_review_plan(run_id: str) -> dict[str, Any]:
@@ -585,7 +596,7 @@ def create_server(
         and unreviewed_event_ids. Post-snapshot events are
         acknowledged without new A/E inference; missing A/E remains unreviewed.
         """
-        return review_plans.finalize_review_plan(run_id, database_path=database_path)
+        return _review_plan_call(review_plans.finalize_review_plan, run_id, database_path=database_path)
 
     @server.tool(name="get_run_review_status")
     def get_run_review_status(run_id: str) -> dict[str, Any]:
@@ -599,7 +610,7 @@ def create_server(
         Requires a finished Run with all events acknowledged and summaries
         scrubbed. Safe before a new Run; no active Runtime Binding is required.
         """
-        return review_plans.delete_review_plan(run_id, database_path=database_path)
+        return _review_plan_call(review_plans.delete_review_plan, run_id, database_path=database_path)
 
     @server.tool(name="list_runs_with_unreviewed_tool_events")
     def list_runs_with_unreviewed_tool_events(work_item_id: str) -> dict[str, Any]:
@@ -620,7 +631,7 @@ def create_server(
         If no plan exists but review remains, return recovery_status=plan_missing
         with outstanding EVT IDs; use the planless recovery tool after review.
         """
-        return review_plans.recover_review_plan(work_item_id, run_id, database_path=database_path)
+        return _review_plan_call(review_plans.recover_review_plan, work_item_id, run_id, database_path=database_path)
 
     @server.tool(name="apply_unplanned_review_recovery")
     def apply_unplanned_review_recovery(work_item_id: str, run_id: str, decisions: list[dict[str, Any]]) -> dict[str, Any]:
@@ -630,7 +641,7 @@ def create_server(
         and available context. Leave uncertain EVTs out and report them; this
         is not a user-discard override or a way to replace a valid plan.
         """
-        return review_plans.apply_unplanned_review_recovery(work_item_id, run_id, decisions, database_path=database_path)
+        return _review_plan_call(review_plans.apply_unplanned_review_recovery, work_item_id, run_id, decisions, database_path=database_path)
 
     @server.tool(name="get_postflight_status")
     def get_postflight_status(work_item_id: str, view: Literal["full", "final"] = "full") -> dict[str, Any]:

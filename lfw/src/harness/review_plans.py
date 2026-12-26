@@ -109,10 +109,16 @@ def validate_review_plan(
             continue
         if not isinstance(artifact, dict) or set(artifact) != {"kind", "verification_status", "summary", "uri"}:
             raise store.ConflictError("invalid planned Artifact fields")
-        if not isinstance(artifact["kind"], str) or not isinstance(artifact["verification_status"], str) or artifact["kind"] not in _KINDS or artifact["verification_status"] not in _VERIFICATIONS:
-            raise store.ConflictError("invalid planned Artifact kind/status")
+        if not isinstance(artifact["kind"], str) or artifact["kind"] not in _KINDS:
+            raise store.ConflictError(f"invalid planned Artifact kind for {event_id}; allowed values: {', '.join(sorted(_KINDS))}")
+        if not isinstance(artifact["verification_status"], str) or artifact["verification_status"] not in _VERIFICATIONS:
+            raise store.ConflictError(f"invalid planned Artifact verification_status for {event_id}; allowed values: {', '.join(sorted(_VERIFICATIONS))}")
         _text(artifact["summary"], "Artifact summary")
-        if store._validate_artifact_uri(artifact["kind"], artifact["uri"]) != artifact["uri"]:
+        try:
+            normalized_uri = store._validate_artifact_uri(artifact["kind"], artifact["uri"])
+        except store.ConflictError as error:
+            raise store.ConflictError(f"invalid planned Artifact uri for {event_id}: {error}") from error
+        if normalized_uri != artifact["uri"]:
             raise store.ConflictError("planned URI must already be normalized")
         if artifact["kind"] in {"test_run", "lint_run", "build_run"} and artifact["verification_status"] == "not_applicable":
             raise store.ConflictError("execution Artifact requires a verification status")
@@ -127,7 +133,7 @@ def validate_review_plan(
                 raise store.ConflictError("duplicate or foreign planned AC")
             ac_ids.add(ac_id)
             if not isinstance(link["result"], str) or link["result"] not in {"passed", "failed"}:
-                raise store.ConflictError("invalid Evidence result")
+                raise store.ConflictError(f"invalid Evidence result for {event_id}; allowed values: passed, failed")
             if link["note"] is not None:
                 _text(link["note"], "Evidence note")
             _text(link["reason"], "Evidence reason")

@@ -103,23 +103,23 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 
 CREATE TABLE IF NOT EXISTS run_tool_events (
-  id TEXT PRIMARY KEY CHECK (length(trim(id)) > 0),
-  tool_use_id TEXT NOT NULL CHECK (length(trim(tool_use_id)) > 0),
-  run_id TEXT NOT NULL REFERENCES runs(id),
-  run_seq INTEGER NOT NULL CHECK (run_seq > 0),
-  tool_name TEXT NOT NULL CHECK (length(trim(tool_name)) > 0),
-  tool_family TEXT NOT NULL CHECK (tool_family IN (
-    'bash', 'file_edit', 'mcp', 'lifecycle', 'other'
-  )),
-  status TEXT NOT NULL CHECK (status IN ('succeeded', 'failed', 'unknown')),
-  exit_code INTEGER,
-  input_summary TEXT NOT NULL CHECK (length(trim(input_summary)) <= 512),
-  result_summary TEXT NOT NULL CHECK (length(trim(result_summary)) <= 1024),
-  reviewed_at TEXT CHECK (reviewed_at IS NULL OR length(trim(reviewed_at)) > 0),
-  created_at TEXT NOT NULL CHECK (length(trim(created_at)) > 0),
-  UNIQUE (run_id, tool_use_id),
-  UNIQUE (run_id, run_seq)
-);
+          id TEXT PRIMARY KEY CHECK (length(trim(id)) > 0),
+          tool_use_id TEXT NOT NULL CHECK (length(trim(tool_use_id)) > 0),
+          run_id TEXT NOT NULL REFERENCES runs(id),
+          run_seq INTEGER NOT NULL CHECK (run_seq > 0),
+          tool_name TEXT NOT NULL CHECK (length(trim(tool_name)) > 0),
+          tool_family TEXT NOT NULL CHECK (tool_family IN (
+            'bash', 'file_edit', 'mcp', 'lifecycle', 'other'
+          )),
+          status TEXT NOT NULL CHECK (status IN ('succeeded', 'failed', 'unknown')),
+          exit_code INTEGER,
+          input_summary TEXT NOT NULL CHECK (length(trim(input_summary)) <= 512),
+          result_summary TEXT NOT NULL CHECK (length(trim(result_summary)) <= 1024),
+          reviewed_at TEXT CHECK (reviewed_at IS NULL OR length(trim(reviewed_at)) > 0),
+          created_at TEXT NOT NULL CHECK (length(trim(created_at)) > 0),
+          UNIQUE (run_id, tool_use_id),
+          UNIQUE (run_id, run_seq)
+        );
 
 CREATE TABLE IF NOT EXISTS artifacts (
   id TEXT PRIMARY KEY CHECK (length(trim(id)) > 0),
@@ -533,6 +533,7 @@ SELECT *
 FROM state_events
 ORDER BY created_at DESC, id DESC;
 
+-- The last column matches SQLite's ALTER TABLE ADD COLUMN representation.
 CREATE TABLE IF NOT EXISTS auto_run_sessions (
   id TEXT PRIMARY KEY,
   status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'pause_requested', 'paused', 'completed', 'cancelled')),
@@ -547,7 +548,7 @@ CREATE TABLE IF NOT EXISTS auto_run_sessions (
   publish_error TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
-);
+, name TEXT CHECK (name IS NULL OR length(trim(name)) BETWEEN 1 AND 100));
 
 CREATE TABLE IF NOT EXISTS auto_run_session_items (
   session_id TEXT NOT NULL REFERENCES auto_run_sessions(id),
@@ -560,7 +561,7 @@ CREATE TABLE IF NOT EXISTS auto_run_session_items (
   codex_thread_id TEXT,
   last_run_id TEXT REFERENCES runs(id),
   final_check_run_id TEXT REFERENCES runs(id),
-  updated_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL, reasoning_effort TEXT CHECK (reasoning_effort IS NULL OR length(trim(reasoning_effort)) BETWEEN 1 AND 40),
   PRIMARY KEY (session_id, work_item_id),
   UNIQUE (session_id, sort_order)
 );

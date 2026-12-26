@@ -14,8 +14,8 @@
     <link rel="stylesheet" href="/static/styles.css?v=feature-picker-scroll-1" />
     <link rel="stylesheet" href="/static/features.css?v=feature-linked-draft-1" />
     <script src="/static/app.js?v=feature-linked-draft-1" defer></script>
-    <script src="/static/auto-run.js?v=1" defer></script>
-    <link rel="stylesheet" href="/static/auto-run.css?v=1" />
+    <script src="/static/auto-run.js?v=session-detail-1" defer></script>
+    <link rel="stylesheet" href="/static/auto-run.css?v=session-detail-1" />
     <script src="/static/selection-picker.js?v=2" defer></script>
     <link rel="stylesheet" href="/static/selection-picker.css?v=3" />
     <script src="/static/features.js?v=feature-linked-draft-1" defer></script>
@@ -83,6 +83,7 @@
               </div>
             </div>
             <div class="page-heading-actions">
+              <a class="primary-button hidden" id="open-auto-run-create" href="#auto-run/new"><span aria-hidden="true">＋</span> 오토런 세션 생성</a>
               <button class="secondary-button" id="refresh-features" type="button">↻ 새로고침</button>
               <button class="primary-button hidden" id="memory-refresh" type="button">↻ 새로고침</button>
               <button class="primary-button" id="open-draft-modal" type="button">
@@ -93,26 +94,62 @@
         </header>
 
         <main class="overview-workspace hidden" id="auto-run-view">
-          <div class="auto-run-grid">
-            <section class="auto-run-panel">
-              <h2>새 세션</h2>
-              <form id="auto-run-form">
-                <fieldset>
-                  <legend>작업 항목</legend>
-                  <div id="auto-run-options"></div>
-                </fieldset>
-                <h3>실행 순서 및 모델</h3>
-                <ol id="auto-run-order"></ol>
-                <button type="submit" class="primary-button" id="auto-run-start" disabled>자동 실행 시작</button>
+          <section id="auto-run-overview" aria-label="오토런 세션 목록">
+            <div class="auto-run-filter-bar" role="group" aria-label="세션 상태 필터">
+              <button type="button" data-auto-run-filter="all" aria-pressed="true">전체</button>
+              <button type="button" data-auto-run-filter="running" aria-pressed="false">실행 중</button>
+              <button type="button" data-auto-run-filter="paused" aria-pressed="false">일시정지</button>
+              <button type="button" data-auto-run-filter="completed" aria-pressed="false">완료</button>
+              <button type="button" data-auto-run-filter="cancelled" aria-pressed="false">종료</button>
+            </div>
+            <p id="auto-run-overview-error" class="auto-run-overview-error" role="alert"></p>
+            <div id="auto-run-sessions" class="auto-run-card-grid"></div>
+          </section>
+          <section id="auto-run-create" class="hidden" aria-label="새 세션">
+            <form id="auto-run-form">
+              <div class="auto-run-create-body">
+                <a class="auto-run-back" href="#auto-run">← 오토런 목록</a>
+                <div class="auto-run-create-settings">
+                  <label class="auto-run-session-name-field">세션 이름 <input type="text" id="auto-run-name" maxlength="100" placeholder="예: 인증 기능 개선"></label>
+                  <div class="auto-run-model-field">
+                    <span>기본 모델</span>
+                    <div id="auto-run-default-model"></div>
+                  </div>
+                  <label>기본 추론 수준 <select id="auto-run-default-effort" aria-label="기본 추론 수준"><option value="">모델 기본값</option></select></label>
+                  <button type="button" id="auto-run-reload-models" class="secondary-button" aria-label="모델 목록 새로고침" title="모델 목록 새로고침">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M20 4v6h-6m6 0a8 8 0 1 0 .1 4"/>
+                    </svg>
+                  </button>
+                  <p id="auto-run-model-error" role="alert"></p>
+                </div>
+                <div class="auto-run-create-columns">
+                  <section class="auto-run-picker" aria-label="Feature 및 WI 선택">
+                    <h2>Feature 및 WI</h2>
+                    <input type="search" id="auto-run-search" placeholder="Feature 또는 WI 검색" aria-label="Feature 또는 WI 검색">
+                    <div id="auto-run-options"></div>
+                  </section>
+                  <section class="auto-run-queue" aria-label="작업 큐">
+                    <div class="auto-run-queue-header"><h2>작업 큐 <span id="auto-run-queue-count">0</span></h2><span>드래그하여 순차 실행 순서를 조정하세요.</span></div>
+                    <ol id="auto-run-order"></ol>
+                  </section>
+                </div>
+              </div>
+              <div class="auto-run-create-actions">
                 <p id="auto-run-error" role="alert"></p>
-              </form>
-            </section>
-            <section class="auto-run-panel" aria-label="오토런 세션">
-              <h2>세션</h2>
-              <div id="auto-run-sessions"></div>
+                <div id="auto-run-queue-summary" aria-live="polite">총 0개 WI · Ready 0 · Draft 0</div>
+                <a href="#auto-run" class="secondary-button" id="auto-run-cancel">취소</a>
+                <button type="submit" class="primary-button" id="auto-run-start" disabled>오토런 시작</button>
+              </div>
+            </form>
+          </section>
+          <section id="auto-run-session-page" class="auto-run-subpage hidden" aria-label="오토런 세션 상세">
+            <a class="auto-run-back" href="#auto-run">← 오토런 목록</a>
+            <div class="auto-run-panel">
               <div id="auto-run-detail"></div>
-            </section>
-          </div>
+            </div>
+            <p id="auto-run-detail-error" class="auto-run-overview-error" role="alert"></p>
+          </section>
         </main>
 
         <main class="overview-workspace hidden" id="activity-timeline-view">
