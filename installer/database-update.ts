@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import targetManifest from "../lfw/schema-fingerprints.json";
+import stateHistory from "../lfw/schema/manifest.json";
 import { fileURLToPath } from "node:url";
 import { InstallerError } from "./diagnostics.mjs";
 
@@ -13,7 +14,7 @@ type Schemas = Record<DatabaseName, Fingerprint>;
 
 // Fresh databases produced by both published releases 0.1.0 and 0.2.0.
 const baseline: Schemas = {
-  "state.db": { user_version: 1, sha256: "d4bd3380d79ec15ce4eafae36445f5c94b18faf020d8e315a835d7d8f26092a0" },
+  "state.db": { user_version: stateHistory.baseline.version, sha256: stateHistory.baseline.sha256 },
   "memorygraph.db": { user_version: 1, sha256: "9afd9c8046a94eb81e4d9cfe1ec826f6d92f925ea767d82c64214b47383f4390" },
 };
 
@@ -21,16 +22,19 @@ const targetSchemas: Schemas = targetManifest.databases;
 
 type Migration = {
   from: Schemas;
-  scripts: Partial<Record<DatabaseName, string>>;
+  scripts: Partial<Record<DatabaseName, string | string[]>>;
 };
 
-const autoRunMigration: Migration = {
-  from: baseline,
-  scripts: { "state.db": "./migrations/auto-run.sql" },
-};
+const stateVersions = [
+  { version: stateHistory.baseline.version, sha256: stateHistory.baseline.sha256 },
+  ...stateHistory.migrations.map(step => ({ version: step.to, sha256: step.sha256 })),
+];
 const migrations: Record<string, Migration> = {
-  "0.1.0": autoRunMigration,
-  "0.2.0": autoRunMigration,
+  ...Object.fromEntries(stateVersions.slice(0, -1).map(version => [String(version.version), {
+    from: { ...baseline, "state.db": { user_version: version.version, sha256: version.sha256 } },
+    scripts: { "state.db": stateHistory.migrations.filter(step => step.from >= version.version)
+      .map(step => `../lfw/schema/${step.file}`) },
+  }])),
 };
 
 const schemaQuery = `
@@ -114,7 +118,8 @@ export function checkSchemas(data: string, installedVersion?: string): Migration
   }
   for (const name of names) requireMatch(join(data, name), fingerprint(join(data, name)), expected[name]);
   if (names.every(name => same(expected[name], targetSchemas[name]))) return;
-  const migration = installedVersion ? migrations[installedVersion] : undefined;
+  const migration = (installedVersion ? migrations[installedVersion] : undefined)
+    ?? migrations[String(expected["state.db"].user_version)];
   if (!migration) failure(path, "no official migration from the current database schemas");
   for (const name of names) {
     requireMatch(join(data, name), expected[name], migration.from[name]);
@@ -173,10 +178,11 @@ export function backupDatabases(data: string, destination: string): void {
 export function stageMigration(backup: string, destination: string, migration: Migration): void {
   backupDatabases(backup, destination);
   for (const name of names) {
-    const script = migration.scripts[name];
-    if (!script) continue;
+    const scripts = migration.scripts[name];
+    if (!scripts) continue;
     const path = join(destination, name);
-    const result = spawnSync("python3", ["-c", `
+    for (const script of Array.isArray(scripts) ? scripts : [scripts]) {
+      const result = spawnSync("python3", ["-c", `
 import pathlib, sqlite3, sys
 from contextlib import closing
 
@@ -185,7 +191,8 @@ with closing(sqlite3.connect(sys.argv[1])) as database:
     database.executescript(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
     database.commit()
 `, path, fileURLToPath(new URL(script, import.meta.url))], { encoding: "utf8", timeout: 30000 });
-    if (result.status !== 0) failure(path, result.error?.message ?? result.stderr.trim());
+      if (result.status !== 0) failure(path, result.error?.message ?? result.stderr.trim());
+    }
   }
   verifyTargetDatabases(destination);
 }

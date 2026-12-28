@@ -1,5 +1,4 @@
 """Harness v2 runtime modules."""
 
-from . import state_store
-
-__all__ = ["state_store"]
+# Submodules are imported on demand so offline schema tooling also works
+# outside a Git repository and does not initialize shared runtime paths.

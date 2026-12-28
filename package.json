@@ -41,6 +41,9 @@
     "LICENSE"
   ],
   "scripts": {
+    "schema:generate": "python3 lfw/bin/harness-schema",
+    "schema:check": "python3 lfw/bin/harness-schema --check",
+    "prepack": "npm run schema:check",
     "console": "lfw/bin/harness-control-center",
     "verify:install": "lfw/bin/harness-verify-install",
     "worktree:setup": "lfw/bin/harness-configure-worktree",

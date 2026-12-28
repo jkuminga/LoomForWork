@@ -17,14 +17,14 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 from uuid import uuid4
 
-from . import shared_paths
+from . import schema_history, shared_paths
 
 
 HARNESS_ROOT = shared_paths.HARNESS_ROOT
 PROJECT_ROOT = shared_paths.PROJECT_ROOT
 DEFAULT_DATABASE_PATH = shared_paths.STATE_DATABASE
 SCHEMA_PATH = HARNESS_ROOT / "schema.sql"
-STATE_SCHEMA_VERSION = 2
+STATE_SCHEMA_VERSION = schema_history.LATEST_VERSION
 COMPLETION_RECOMMENDED_NEXT_ACTION = (
     "[완료 확인 권장] 현재 AC 기준으로 완료 가능합니다. "
     "결과를 확인해 WI를 완료하거나, 추가 작업을 계속 진행하세요."
@@ -214,15 +214,17 @@ def open_database(
 
 def initialize_database(
     database_path: str | Path = DEFAULT_DATABASE_PATH,
-    schema_path: str | Path = SCHEMA_PATH,
     *, allow_legacy_schema: bool = False,
 ) -> dict[str, Any]:
-    """Create or safely reapply the versioned schema to a state database."""
+    """Create a DB from SQL history; legacy recovery requires explicit opt-in."""
 
     database = open_database(database_path, allow_legacy_schema=allow_legacy_schema)
     try:
-        # These two migrations run before schema.sql so a legacy artifacts table
-        # cannot make the new source_event_id index fail during schema loading.
+        if not allow_legacy_schema:
+            schema_history.initialize(database)
+            return check_database_health(database_path)
+        # Compatibility with pre-release, unversioned development DBs only.
+        # Official installs and upgrades use the SQL history above/installer.
         _migrate_run_tool_events(database)
         _migrate_artifacts(database)
         # One source EVT can produce at most one Artifact, regardless of kind.
@@ -234,15 +236,17 @@ def initialize_database(
             raise ConflictError("duplicate legacy Artifact source events require explicit reconciliation")
         database.execute("DROP INDEX IF EXISTS artifacts_source_event_idx")
         database.execute("DROP TRIGGER IF EXISTS draft_work_items_must_stay_in_backlog")
-        database.executescript(Path(schema_path).read_text())
+        database.executescript(schema_history.BASELINE.read_text())
         _migrate_work_item_draft_fields(database)
         _migrate_run_recall_fields(database)
         _migrate_memory_candidate_finalize_fields(database)
         _migrate_work_item_memos(database)
         _migrate_work_item_status_transition(database)
+        for migration in schema_history.MANIFEST["migrations"]:
+            database.executescript((schema_history.DIRECTORY / migration["file"]).read_text())
         database.execute(f"PRAGMA user_version = {STATE_SCHEMA_VERSION}")
         database.commit()
-    except (OSError, sqlite3.Error) as error:
+    except (OSError, ValueError, sqlite3.Error) as error:
         raise StateStoreError(f"database initialization failed: {error}") from error
     finally:
         database.close()

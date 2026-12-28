@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "baseline": {
+    "version": 1,
+    "file": "baseline-v1.sql",
+    "sha256": "d4bd3380d79ec15ce4eafae36445f5c94b18faf020d8e315a835d7d8f26092a0"
+  },
+  "migrations": [
+    {
+      "from": 1,
+      "to": 2,
+      "file": "migrations/001-to-002.sql",
+      "sha256": "2b22da5d5fe932661dc3e69a6bac88253accfd04fce503a996d3d784a534a05b"
+    }
+  ]
+}

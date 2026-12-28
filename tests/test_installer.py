@@ -617,6 +617,7 @@ class InstallerTests(unittest.TestCase):
                 target["databases"][name]["sha256"] = digest.hexdigest()
         (package / "lfw" / "schema-fingerprints.json").write_text(json.dumps(target))
         (updated_cli.parent / "migration-test.sql").write_text(statement)
+        (updated_cli.parent / "migration-data.sql").write_text("INSERT INTO migration_test VALUES (1);")
         implementation = updated_cli.parent / "database-update.ts"
         previous_schemas = json.dumps(json.loads(before)["databases"])
         implementation_text = implementation.read_text()
@@ -626,7 +627,8 @@ class InstallerTests(unittest.TestCase):
             implementation_text[:start]
             + 'const migrations: Record<string, Migration> = {"0.2.0": {from: '
             + previous_schemas
-            + ', scripts: {"state.db": "./migration-test.sql", "memorygraph.db": "./migration-test.sql"}}};'
+            + ', scripts: {"state.db": ["./migration-test.sql", "./migration-data.sql"], '
+            + '"memorygraph.db": ["./migration-test.sql", "./migration-data.sql"]}}};'
             + implementation_text[end:]
         )
         main = updated_cli.parent / "main.ts"
@@ -665,6 +667,9 @@ class InstallerTests(unittest.TestCase):
         marker = json.loads((data / "schema-update-pending.json").read_text())
         self.assertEqual(marker["phase"], "publishing_records")
         self.assertEqual(marker["applied_databases"], ["state.db", "memorygraph.db"])
+        for name in ("state.db", "memorygraph.db"):
+            with closing(sqlite3.connect(data / name)) as connection:
+                self.assertEqual(connection.execute("SELECT id FROM migration_test").fetchall(), [(1,)])
         backups = Path(marker["backup_directory"])
         self.assertTrue((backups / "previous-lfw" / "install.json").is_file())
         self.assertTrue((backups / "previous-schema-manifest.json").is_file())

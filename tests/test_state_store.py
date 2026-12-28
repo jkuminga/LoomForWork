@@ -178,7 +178,7 @@ class StateStoreLifecycleTests(unittest.TestCase):
                 database_path=self.database_path,
             )
 
-    def test_initialize_database_replaces_the_status_transition_trigger(self) -> None:
+    def test_explicit_legacy_recovery_replaces_the_status_transition_trigger(self) -> None:
         database = state_store.open_database(self.database_path)
         database.execute("DROP TRIGGER work_items_validate_status_transition")
         database.execute(
@@ -195,7 +195,7 @@ class StateStoreLifecycleTests(unittest.TestCase):
         database.commit()
         database.close()
 
-        state_store.initialize_database(self.database_path)
+        state_store.initialize_database(self.database_path, allow_legacy_schema=True)
 
         database = state_store.open_database(self.database_path)
         trigger_sql = database.execute(
@@ -1660,7 +1660,9 @@ class StateStoreLifecycleTests(unittest.TestCase):
         database.close()
 
         state_store.initialize_database(legacy_path, allow_legacy_schema=True)
-        state_store.initialize_database(legacy_path)
+        # This synthetic pre-release table is deliberately not an official
+        # schema. Re-running its compatibility repair also requires opt-in.
+        state_store.initialize_database(legacy_path, allow_legacy_schema=True)
         database = state_store.open_database(legacy_path)
         migrated = database.execute(
             "SELECT is_model_visible FROM work_item_memos WHERE id = 'MEMO-OLD'"

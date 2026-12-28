@@ -376,8 +376,8 @@ class ReviewPlanTests(unittest.TestCase):
                          (self.event["id"], "tool-1", self.run, "exec_command", "bash", "succeeded", 0,
                           "pytest", "42 passed", "promoted", self.event["created_at"]))
         database.commit(); database.close()
-        self.assertTrue(store.initialize_database(self.db)["ok"])
-        self.assertTrue(store.initialize_database(self.db)["ok"])
+        self.assertTrue(store.initialize_database(self.db, allow_legacy_schema=True)["ok"])
+        self.assertTrue(store.initialize_database(self.db, allow_legacy_schema=True)["ok"])
         row = store.list_run_tool_events(self.run, database_path=self.db)[0]
         self.assertEqual(row["run_seq"], 1)
         self.assertNotIn("review_status", row)

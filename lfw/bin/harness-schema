@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Generate or check schema.sql without connecting to the project databases."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.harness.schema_history import main
+
+raise SystemExit(main())

@@ -92,6 +92,7 @@ class SharedWorktreeIntegrationTests(unittest.TestCase):
         )
         for name in ("schema.sql", "schema-fingerprints.json"):
             shutil.copy2(PROJECT_ROOT / "lfw" / name, harness / name)
+        shutil.copytree(PROJECT_ROOT / "lfw/schema", harness / "schema")
         self._git("init", "-q", str(self.primary))
         self._git("-C", str(self.primary), "add", "lfw")
         self._git("-C", str(self.primary), "-c", "user.name=Harness Test",
