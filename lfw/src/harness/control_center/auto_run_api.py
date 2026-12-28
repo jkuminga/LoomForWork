@@ -10,7 +10,7 @@ import subprocess
 import sys
 from threading import Thread
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import auto_run, auto_run_publish, shared_paths, state_store
@@ -126,23 +126,71 @@ def _pause_message(reason: str | None, last_request: sqlite3.Row | None) -> str 
     return "오토런 세션이 일시정지되었습니다. 상세 원인을 확인해 주세요."
 
 
-def _live_activity(log: Path, request_id: str) -> list[dict]:
-    """Read a bounded log tail and expose only recognized tool activity."""
+def _turn_log(directory: Path, session_id: str, request_id: str, finished: bool) -> Path:
+    """Extract completed legacy turns once; new workers write this file directly."""
+    target = directory / session_id / f"{request_id}.jsonl"
+    if target.exists() or not finished:
+        return target
+    source = directory / f"{session_id}.log"
+    if not source.exists():
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    from tempfile import NamedTemporaryFile
+    with NamedTemporaryFile(dir=target.parent, delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            with source.open("rb") as stream:
+                matched = False
+                for line in stream:
+                    if not line.endswith(b"\n"):
+                        break
+                    try:
+                        event = json.loads(line)
+                    except (ValueError, UnicodeError):
+                        continue
+                    if not isinstance(event, dict):
+                        continue
+                    if event.get("type") == "harness.auto_run.turn_started":
+                        if matched:
+                            break
+                        matched = event.get("request_id") == request_id
+                        continue
+                    if matched:
+                        output.write(line)
+            output.flush()
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return target
+
+
+def _live_activity(log: Path, request_id: str, usage_out: dict | None = None, *, cursor: int = 0, position: dict | None = None) -> list[dict]:
+    """Stream the session log and collect one execution request in item order."""
     try:
-        with log.open("rb") as stream:
-            start = max(0, stream.seek(0, os.SEEK_END) - 512 * 1024)
-            stream.seek(start)
-            data = stream.read(512 * 1024)
+        stream = log.open("rb")
     except OSError:
         return []
-    lines = data.split(b"\n")
     activity = {}
-    matched = False
+    matched = position is not None
+    if position is not None:
+        size = os.fstat(stream.fileno()).st_size
+        if cursor > size:
+            cursor = 0
+        stream.seek(cursor)
+        position.update(cursor=cursor, reset=cursor == 0)
     tool_labels = {
         "command_execution": "명령 실행", "mcp_tool_call": "MCP 도구 호출",
-        "tool_call": "도구 호출", "web_search": "웹 검색", "file_change": "파일 변경",
+        "tool_call": "도구 호출", "agent_message": "에이전트", "error": "오류", "web_search": "웹 검색", "file_change": "파일 변경",
     }
-    for line in lines[bool(start):-1]:
+    while True:
+        offset = stream.tell()
+        line = stream.readline()
+        if not line or not line.endswith(b"\n"):
+            if position is not None:
+                position["cursor"] = offset
+            break
+        if position is not None:
+            position["cursor"] = stream.tell()
         try:
             event = json.loads(line)
         except (ValueError, UnicodeError):
@@ -151,8 +199,17 @@ def _live_activity(log: Path, request_id: str) -> list[dict]:
             continue
         event_type = event.get("type")
         if event_type == "harness.auto_run.turn_started":
+            if matched:
+                break
             matched = event.get("request_id") == request_id
             activity.clear()
+        if matched and event_type == "turn.completed" and usage_out is not None:
+            usage = event.get("usage")
+            if isinstance(usage, dict):
+                for key in ("input_tokens", "cached_input_tokens", "output_tokens"):
+                    value = usage.get(key)
+                    if type(value) is int and value >= 0:
+                        usage_out[key] = value
         if not matched or event_type not in ("item.started", "item.updated", "item.completed"):
             continue
         item = event.get("item")
@@ -171,8 +228,24 @@ def _live_activity(log: Path, request_id: str) -> list[dict]:
         status = "running"
         if event_type == "item.completed":
             status = "failed" if item.get("status") == "failed" or item.get("exit_code") not in (None, 0) else "completed"
-        activity[item["id"]] = {"label": label, "status": status}
-    return list(activity.values())[-20:]
+        if item.get("type") == "mcp_tool_call":
+            result = item.get("result")
+            if item.get("status") == "failed" or item.get("error") is not None or (
+                isinstance(result, dict) and result.get("isError") is True
+            ):
+                status = "failed"
+        if item.get("type") == "error":
+            status = "warning" if item.get("severity") == "warning" else "failed"
+        previous = activity.get(item["id"], {})
+        activity[item["id"]] = {
+            **previous, "label": label, "status": status, "type": item.get("type"),
+            "tool": item.get("tool") or previous.get("tool"),
+            "text": item.get("text") or item.get("message") or previous.get("text"),
+            "command": item.get("command") or previous.get("command"),
+            "raw": item,
+        }
+    stream.close()
+    return list(activity.values())
 
 
 def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
@@ -334,6 +407,36 @@ def create_router() -> APIRouter:
             db.close()
         return {"work_items": items, "features": features, "sessions": sessions}
 
+    @router.get("/sessions/{session_id}/activity/{work_item_id}")
+    def item_activity(session_id: str, work_item_id: str, request: Request, request_id: str | None = None, cursor: int = Query(default=0, ge=0), cursor_request_id: str | None = None) -> dict:
+        db = state_store.open_database(request.app.state.database_path)
+        try:
+            turns = [dict(row) for row in db.execute(
+                """SELECT q.id, q.kind, q.status AS request_status, q.run_id,
+                          q.created_at, q.ended_at, r.status AS run_status
+                   FROM auto_run_execution_requests q LEFT JOIN runs r ON r.id = q.run_id
+                   WHERE q.session_id = ? AND q.work_item_id = ?
+                   ORDER BY q.created_at, q.rowid""", (session_id, work_item_id),
+            )]
+            selected = next((turn for turn in turns if turn["id"] == request_id), None) if request_id else (turns[-1] if turns else None)
+            if request_id and selected is None:
+                raise HTTPException(status_code=404, detail="이 WI에 속한 실행 요청이 없습니다.")
+            usage = {}
+            position = {"cursor": 0, "reset": True}
+            activity = []
+            if selected:
+                # IDs come from the database, rather than unchecked path input.
+                request_log = _turn_log(request.app.state.database_path.parent / "auto-run" / "logs", session_id, selected["id"], selected["request_status"] in ("closed", "cancelled"))
+                activity = _live_activity(request_log, selected["id"], usage, cursor=cursor if cursor_request_id == selected["id"] else 0, position=position)
+
+            if selected and selected["request_status"] in ("closed", "cancelled"):
+                for event in activity:
+                    if event["status"] == "running":
+                        event["status"] = "interrupted"
+            return {"turns": turns, "selected_request_id": selected["id"] if selected else None, "activity": activity, "usage": usage or None, **position}
+        finally:
+            db.close()
+
     @router.get("/sessions/{session_id}")
     def detail(session_id: str, request: Request) -> dict:
         auto_run.reconcile_worker_exit(request.app.state.database_path, session_id)
@@ -341,22 +444,7 @@ def create_router() -> APIRouter:
         try:
             db.execute("BEGIN")
             session = _session_detail(db, session_id)
-            latest = session["current_request"]
-            session["activity"] = _live_activity(
-                request.app.state.database_path.parent / "auto-run" / "logs" / f"{session['id']}.log",
-                latest["id"],
-            ) if latest and session["status"] in ("running", "pause_requested", "paused") else []
-            if latest and not session["activity"] and latest["run_id"]:
-                session["activity"] = [dict(row) for row in db.execute(
-                    """SELECT tool_family AS label, status FROM (
-                           SELECT tool_family, status, run_seq FROM run_tool_events
-                           WHERE run_id = ? ORDER BY run_seq DESC LIMIT 20
-                       ) ORDER BY run_seq""", (latest["run_id"],),
-                )]
-            if session["status"] == "paused":
-                for row in session["activity"]:
-                    if row["status"] == "running":
-                        row["status"] = "interrupted"
+            session["activity"] = []
             return session
         finally:
             db.close()

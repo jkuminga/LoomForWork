@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from src.harness import auto_run, state_store
 from src.harness.control_center.app import create_app
+from src.harness.control_center.auto_run_api import _live_activity
 
 
 class ControlCenterAutoRunTests(unittest.TestCase):
@@ -151,3 +153,52 @@ class ControlCenterAutoRunTests(unittest.TestCase):
                 session = self.client.get(f"/api/auto-run/sessions/{session_id}").json()
                 self.assertEqual(session["pause_reason"], reason)
                 self.assertIn(message, session["pause_message"])
+
+
+class ActivityMcpErrorTests(unittest.TestCase):
+    def test_mcp_error_signals_and_successful_results(self):
+        cases = [
+            ("failed_status", {"status": "failed"}, "failed"),
+            ("error_object", {"error": {"message": "Connection failed"}}, "failed"),
+            ("result_error", {"result": {"isError": True}}, "failed"),
+            ("normal_result", {"result": {"isError": False}}, "completed"),
+            ("missing_flag", {"result": {"content": []}}, "completed"),
+            ("missing_result", {"result": None}, "completed"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "worker.log"
+            events = [{"type": "harness.auto_run.turn_started", "request_id": "request"}]
+            for identifier, fields, expected in cases:
+                events.append({
+                    "type": "item.completed",
+                    "item": {"id": identifier, "type": "mcp_tool_call",
+                             "status": "completed", "error": None, **fields},
+                })
+            events.append({
+                "type": "item.completed",
+                "item": {"id": "shell", "type": "command_execution",
+                         "exit_code": 0, "result": {"isError": True}},
+            })
+            log.write_text("\n".join(json.dumps(event) for event in events) + "\n")
+            activity = _live_activity(log, "request")
+            self.assertEqual([event["status"] for event in activity],
+                             [expected for _, _, expected in cases] + ["completed"])
+
+    def test_error_item_only_explicit_warning_is_warning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "worker.log"
+            items = [
+                {"severity": "warning"},
+                {},
+                {"severity": None},
+                {"severity": "unexpected"},
+                {"severity": "error"},
+            ]
+            events = [{"type": "harness.auto_run.turn_started", "request_id": "request"}]
+            events += [{"type": "item.completed",
+                        "item": {"id": str(index), "type": "error", "message": "notice", **fields}}
+                       for index, fields in enumerate(items)]
+            log.write_text("\n".join(json.dumps(event) for event in events) + "\n")
+            activity = _live_activity(log, "request")
+            self.assertEqual([item["status"] for item in activity],
+                             ["warning", "failed", "failed", "failed", "failed"])

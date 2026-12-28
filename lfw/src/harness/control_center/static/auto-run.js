@@ -24,6 +24,10 @@
   let inspectedWI = null;
   let inspectorTab = "정보";
   let latestDetail = null;
+  const selectedTurns = new Map();
+  let activityFetch = 0;
+  const activityLoads = new WeakSet();
+  const turnActivity = new Map();
   let poll = null;
   let active = false;
   let submitting = false;
@@ -606,7 +610,8 @@
     const {activity = [], ...sessionData} = session || {};
     const snapshot = JSON.stringify([sessionData, controlError, inspectedWI, inspectorTab]);
     if (snapshot === renderedDetail) {
-      renderActivity(detail.querySelector(".auto-run-live-events"), activity);
+      const events = detail.querySelector(".auto-run-live-events");
+      if (events) loadSelectedActivity(session.id, events.dataset.wiId, events);
       const clock = detail.querySelector(".auto-run-detail-clock");
       if (clock) clock.textContent = detailElapsed(session);
       return;
@@ -714,64 +719,264 @@
       button.addEventListener("click", () => choose(item.work_item_id));
     }
 
-    const panels = node("div", "", detail);
-    panels.className = "auto-run-detail-panels";
-    const live = node("section", "", panels);
-    node("h3", "실시간 실행", live);
-    if (current) {
-      node("strong", current.title, live);
-      const request = session.current_request;
-      const phase = request?.kind === "final_check" ? "최종 검토" : current.is_draft ? "Draft 구체화" : "일반 작업";
-      node("p", `${phase}${request?.run_id ? ` · ${request.run_id}` : ""}`, live);
-      const events = node("ol", "", live);
-      events.className = "auto-run-live-events";
-      renderActivity(events, activity);
-    } else {
-      node("p", session.status === "completed" ? "모든 작업이 완료됐습니다." : "현재 실행 중인 작업이 없습니다.", live);
-    }
-
-    const inspector = node("section", "", panels);
-    node("h3", "WI 상세", inspector);
+    const inspector = node("section", "", detail);
+    inspector.className = "auto-run-inspector auto-run-unified";
+    const heading = node("header", "", inspector);
+    heading.className = "auto-run-inspector-header";
+    node("h3", "작업 실행 기록", heading);
     if (!selectedItem) { node("p", "표시할 작업이 없습니다.", inspector); return; }
-    node("strong", selectedItem.title, inspector);
-    node("p", selectedItem.work_item_id, inspector).className = "auto-run-inspector-id";
+    const title = node("div", "", heading);
+    title.className = "auto-run-inspector-title";
+    node("strong", selectedItem.title, title);
+    node("code", selectedItem.work_item_id, title).className = "auto-run-inspector-id";
+    const overview = node("div", "", heading);
+    overview.className = "auto-run-wi-overview";
+    const stateLabel = selectedItem === current && session.status === "paused" ? "일시정지"
+      : session.status === "cancelled" && selectedItem.status !== "completed" ? "종료"
+        : labels[selectedItem.status] || selectedItem.status;
+    node("span", stateLabel, overview).className = "auto-run-state-pill";
+    node("span", selectedItem.model, overview).className = "auto-run-inspector-model";
+    node("p", selectedItem.goal, heading).className = "auto-run-wi-goal";
     const tabs = node("div", "", inspector);
     tabs.className = "auto-run-inspector-tabs";
-    for (const tab of ["정보", "Run 이력", "완료 조건"]) {
+    for (const tab of ["실행 기록", "Run 이력", "완료 조건"]) {
       const button = node("button", tab, tabs);
       button.type = "button";
-      button.className = "secondary-button";
-      button.setAttribute("aria-pressed", String(inspectorTab === tab));
+      button.setAttribute("aria-pressed", String(inspectorTab === tab || inspectorTab === "정보" && tab === "실행 기록"));
       button.addEventListener("click", () => {
         inspectorTab = tab;
         renderDetail(latestDetail);
         detail.querySelector('.auto-run-inspector-tabs [aria-pressed="true"]')?.focus();
       });
     }
-    if (inspectorTab === "정보") {
-      node("p", selectedItem.goal, inspector);
-      node("p", [selectedItem.model, selectedItem.reasoning_effort && effortLabel(selectedItem.reasoning_effort)].filter(Boolean).join(" · "), inspector);
-      if (selectedItem.commit_id) node("code", selectedItem.commit_id, inspector);
+    const content = node("div", "", inspector);
+    content.className = "auto-run-inspector-content";
+    if (inspectorTab === "정보" || inspectorTab === "실행 기록") {
+      const workspace = node("div", "", content);
+      workspace.className = "auto-run-turn-workspace";
+      const navigation = node("nav", "", workspace);
+      navigation.className = "auto-run-turn-list";
+      navigation.setAttribute("aria-label", "턴 선택");
+      const main = node("div", "", workspace);
+      main.className = "auto-run-turn-main";
+      node("div", "", main).className = "auto-run-turn-heading";
+      const events = node("ol", "", main);
+      events.className = "auto-run-live-events auto-run-messages";
+      events.dataset.wiId = selectedItem.work_item_id;
+      loadSelectedActivity(session.id, selectedItem.work_item_id, events);
     } else if (inspectorTab === "Run 이력") {
-      const history = node("ol", "", inspector);
-      for (const run of selectedItem.runs || []) {
+      const history = node("ol", "", content);
+      history.className = "auto-run-history";
+      const runLabels = {running: "실행 중", succeeded: "성공", failed: "실패", interrupted: "중단", cancelled: "취소"};
+      const runs = [...(selectedItem.runs || [])].sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+      for (const run of runs) {
         const entry = node("li", "", history);
-        const phase = run.kind === "final_check" ? "최종 검토" : "일반 작업";
-        node("strong", `${phase} · ${labels[run.status] || run.status}`, entry);
-        node("p", formatCreated(run.started_at), entry);
-        if (run.summary) node("p", run.summary, entry);
+        entry.className = "auto-run-history-entry";
+        entry.dataset.status = run.status;
+        const card = node("article", "", entry);
+        card.className = "auto-run-history-card";
+        const header = node("div", "", card);
+        header.className = "auto-run-history-header";
+        node("strong", run.id, header).className = "auto-run-history-id";
+        const status = node("span", runLabels[run.status] || labels[run.status] || run.status, header);
+        status.className = "auto-run-history-pill auto-run-history-status";
+        node("span", run.kind === "final_check" ? "최종 검토" : "일반 작업", header).className = "auto-run-history-pill";
+        const open = node("button", "", header);
+        open.type = "button";
+        open.className = "auto-run-history-open";
+        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        icon.setAttribute("viewBox", "0 0 24 24");
+        icon.setAttribute("fill", "none");
+        icon.setAttribute("stroke", "currentColor");
+        icon.setAttribute("stroke-width", "2");
+        icon.setAttribute("stroke-linecap", "round");
+        icon.setAttribute("stroke-linejoin", "round");
+        icon.setAttribute("aria-hidden", "true");
+        icon.setAttribute("focusable", "false");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", "M14 3h7v7 M21 3 10 14 M10 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-4");
+        icon.append(path);
+        open.append(icon);
+        open.setAttribute("aria-label", `${run.id} 상세 보기`);
+        open.title = "Run 상세 보기";
+        open.addEventListener("click", () => switchView("runs", selectedItem.work_item_id, run.id));
+        const time = node("time", formatCreated(run.started_at), header);
+        if (run.started_at) time.dateTime = run.started_at;
+        if (run.summary) node("p", run.summary, card).className = "auto-run-history-summary";
       }
-      if (!history.children.length) node("p", "기록된 Run이 없습니다.", inspector);
+      if (!history.children.length) node("p", "기록된 Run이 없습니다.", content);
     } else {
-      const criteria = node("ul", "", inspector);
+      const criteria = node("ul", "", content);
+      criteria.className = "auto-run-criteria";
       const criterionLabels = {pending: "대기", passed: "충족", failed: "미충족", waived: "면제"};
-      for (const criterion of selectedItem.criteria || []) node("li", `${criterionLabels[criterion.status] || criterion.status} · ${criterion.description}`, criteria);
-      if (!criteria.children.length) node("p", "등록된 완료 조건이 없습니다.", inspector);
+      for (const [index, criterion] of (selectedItem.criteria || []).entries()) {
+        const card = node("li", "", criteria);
+        card.className = "auto-run-criterion-card";
+        const header = node("div", "", card);
+        header.className = "auto-run-criterion-header";
+        node("strong", `AC #${index + 1}`, header);
+        const status = node("span", criterionLabels[criterion.status] || criterion.status, header);
+        status.className = "auto-run-criterion-status";
+        status.dataset.status = criterion.status;
+        node("p", criterion.description, card).className = "auto-run-criterion-description";
+      }
+      if (!criteria.children.length) node("p", "등록된 완료 조건이 없습니다.", content);
     }
   }
 
   function detailElapsed(session) {
     return formatElapsed({...session, elapsed_until: ["queued", "running", "pause_requested"].includes(session.status) ? null : session.updated_at});
+  }
+
+  async function loadSelectedActivity(id, wi, list) {
+    if (activityLoads.has(list)) return;
+    activityLoads.add(list);
+    const version = ++activityFetch;
+    const key = `${id}/${wi}`;
+    const requested = selectedTurns.get(key);
+    const cacheKey = `${key}/${requested || "latest"}`;
+    const cached = turnActivity.get(cacheKey);
+    const params = new URLSearchParams();
+    if (requested) params.set("request_id", requested);
+    params.set("cursor", String(cached?.cursor || 0));
+    if (cached?.requestId) params.set("cursor_request_id", cached.requestId);
+    try {
+      const result = await api(`/api/auto-run/sessions/${encodeURIComponent(id)}/activity/${encodeURIComponent(wi)}?${params}`);
+      if (!list.isConnected || version !== activityFetch || requested !== selectedTurns.get(key)) return;
+      if (cached && cached.requestId !== result.selected_request_id && !result.reset) {
+        turnActivity.delete(cacheKey);
+        return;
+      }
+      const merged = result.reset || !cached ? new Map() : cached.items;
+      for (const event of result.activity) merged.set(event.raw?.id || JSON.stringify(event), event);
+      const usage = result.usage || (result.reset ? null : cached?.usage);
+      turnActivity.set(cacheKey, {requestId: result.selected_request_id, cursor: result.cursor, items: merged, usage});
+      result.activity = [...merged.values()];
+      result.usage = usage;
+      const selectedTurn = result.turns.find(turn => turn.id === result.selected_request_id);
+      if (selectedTurn && ["closed", "cancelled"].includes(selectedTurn.request_status)) {
+        for (const event of result.activity) if (event.status === "running") event.status = "interrupted";
+      }
+      const workspace = list.closest(".auto-run-turn-workspace");
+      const navigation = workspace.querySelector(".auto-run-turn-list");
+      const heading = workspace.querySelector(".auto-run-turn-heading");
+      const signature = JSON.stringify([result.turns, result.selected_request_id, requested]);
+      if (navigation.dataset.snapshot !== signature) {
+        navigation.dataset.snapshot = signature;
+        navigation.replaceChildren();
+        heading.replaceChildren();
+        const statusNames = {pending: "대기", claimed: "진행 중", closed: "완료", cancelled: "중단", running: "진행 중", succeeded: "성공", failed: "실패", interrupted: "중단"};
+        const selectTurn = value => {
+          if (value) selectedTurns.set(key, value);
+          else selectedTurns.delete(key);
+          list.replaceChildren();
+          list.dataset.snapshot = "";
+          loadSelectedActivity(id, wi, list);
+        };
+        node("strong", "턴 목록", navigation);
+        const dropdown = node("select", "", navigation);
+        dropdown.className = "auto-run-turn-dropdown";
+        dropdown.setAttribute("aria-label", "턴 선택");
+        result.turns.forEach((turn, index) => {
+          const phase = turn.kind === "final_check" ? "최종 검토" : "일반 작업";
+          const state = statusNames[turn.run_status || turn.request_status] || turn.request_status;
+          const label = `턴 ${index + 1} · ${phase} · ${state}`;
+          dropdown.add(new Option(label, turn.id, false, turn.id === result.selected_request_id));
+          const button = node("button", "", navigation);
+          button.type = "button";
+          button.className = "auto-run-turn-choice";
+          button.setAttribute("aria-pressed", String(turn.id === result.selected_request_id));
+          node("strong", `턴 ${index + 1} · ${phase}`, button);
+          node("span", state, button);
+          node("time", formatCreated(turn.created_at), button);
+          button.addEventListener("click", () => selectTurn(turn.id));
+          if (turn.id === result.selected_request_id) {
+            node("strong", label, heading);
+            if (turn.run_id) node("code", turn.run_id, heading);
+          }
+        });
+        dropdown.addEventListener("change", () => selectTurn(dropdown.value));
+        if (requested) {
+          const live = node("button", "현재 실행으로", heading);
+          live.type = "button";
+          live.className = "secondary-button";
+          live.addEventListener("click", () => selectTurn(null));
+        }
+      }
+      renderActivity(list, result.activity);
+      const main = list.parentElement;
+      main.querySelector(".auto-run-turn-notice")?.remove();
+      const turn = result.turns.find(turn => turn.id === result.selected_request_id);
+      if (turn && ["closed", "cancelled"].includes(turn.request_status)) {
+        const notice = node("div", "", main);
+        notice.className = "auto-run-turn-notice";
+        notice.setAttribute("role", "status");
+        const state = {succeeded: "성공", failed: "실패", interrupted: "중단", cancelled: "취소"};
+        node("strong", `턴 종료 · ${state[turn.run_status] || (turn.request_status === "cancelled" ? "중단" : "완료")}`, notice);
+        if (result.usage) {
+          const format = value => Number.isInteger(value) ? value.toLocaleString("ko-KR") : "미제공";
+          node("p", `입력 ${format(result.usage.input_tokens)} · 캐시 입력 ${format(result.usage.cached_input_tokens)} · 출력 ${format(result.usage.output_tokens)} 토큰`, notice);
+          notice.title = "Codex가 보고한 사용량입니다. 캐시 입력은 입력 토큰에 포함됩니다.";
+        } else node("p", "토큰 사용량이 제공되지 않았습니다.", notice);
+      }
+    } catch (error) {
+      if (list.isConnected && version === activityFetch) {
+        list.replaceChildren();
+        node("li", error.message, list);
+        list.dataset.snapshot = "";
+      }
+    } finally {
+      activityLoads.delete(list);
+      if (list.isConnected && requested !== selectedTurns.get(key)) loadSelectedActivity(id, wi, list);
+    }
+  }
+
+  const harnessToolMessages = {
+    "get_project_status": "프로젝트 작업 현황 조회",
+    "list_features": "Feature 목록 조회",
+    "search_work_items": "작업 항목 검색",
+    "get_work_context": "WI의 목표와 작업 맥락 확인",
+    "start_work": "Run 시작",
+    "get_postflight_status": "WI의 완료 조건과 마감 상태 확인",
+    "finish_work": "Run 결과 기록 및 실행 마감",
+    "create_feature": "Feature 등록",
+    "update_feature": "Feature 수정",
+    "create_work_item": "작업 항목 등록",
+    "create_ready_work_item": "실행 준비된 작업 항목 등록",
+    "create_draft_work_item": "Draft 작업 항목 등록",
+    "refine_draft_work_item": "Draft의 완료 조건과 다음 작업 구체화",
+    "revise_work_item": "WI 작업 내용 수정",
+    "manage_criterion": "완료 조건 관리",
+    "change_work_item_state": "WI 상태 변경",
+    "create_work_item_memo": "WI 메모 기록",
+    "pause_auto_run_before_work": "작업 시작 전 확인이 필요한 사유 기록",
+    "close_work_item": "WI 완료 가능 여부 확인 및 종료",
+    "list_run_tool_events": "이번 Run의 도구 사용 기록 조회",
+    "save_review_plan": "작업 결과와 검증 근거의 등록 계획 저장",
+    "get_review_plan": "저장된 결과 등록 계획 확인",
+    "apply_review_plan_event": "계획에 따른 작업 결과와 검증 근거 반영",
+    "finalize_review_plan": "결과 등록 계획의 반영 완료 여부 확인",
+    "get_run_review_status": "도구 사용 기록의 검토 상태 확인",
+    "delete_review_plan": "검토가 끝난 결과 등록 계획 파일 정리",
+    "resolve_artifact": "작업 결과 기록 등록·갱신",
+    "verify_criterion": "완료 조건의 검증 결과 기록",
+    "list_runs_with_unreviewed_tool_events": "과거 Run의 미검토 도구 기록 확인",
+    "get_run_review_context": "과거 Run의 작업 결과와 검증 근거 조회",
+    "recover_review_plan": "과거 Run의 결과 등록 계획 복구",
+    "apply_unplanned_review_recovery": "과거 Run의 미검토 기록에 복구 결정 반영",
+    "recover_abandoned_work": "중단된 Run 정리 및 WI 복구",
+    "create_memory_candidate": "재사용할 정보의 장기 기억 후보 기록",
+    "list_memory_candidates": "장기 기억 후보 조회",
+    "inspect_memory_candidate": "장기 기억 후보 내용 검토",
+    "finalize_memory_candidate": "장기 기억 후보의 처리 결과 반영"
+};
+
+  function mcpActivityMessage(event) {
+    const server = event.raw?.server;
+    const description = ["harness-state", "harness-memory"].includes(server) ? harnessToolMessages[event.tool] : null;
+    if (!description) return null;
+    const suffix = {running: "중입니다", completed: "호출을 완료했습니다", succeeded: "호출을 완료했습니다", failed: "에 실패했습니다", interrupted: "중 중단됐습니다", unknown: "결과를 확인하지 못했습니다"};
+    return `${description} ${suffix[event.status] || "결과를 확인하고 있습니다"}`;
   }
 
   function renderActivity(list, activity) {
@@ -781,12 +986,22 @@
     list.dataset.snapshot = snapshot;
     list.replaceChildren();
     const activityLabels = {bash: "명령 실행", file_edit: "파일 변경", mcp: "MCP 도구 호출", lifecycle: "실행 상태 갱신", other: "도구 실행"};
-    const statusLabels = {running: "진행 중", completed: "완료", succeeded: "성공", failed: "실패", interrupted: "중단", unknown: "결과 미확인"};
+    const statusLabels = {running: "진행 중", completed: "완료", succeeded: "성공", failed: "실패", warning: "경고", interrupted: "중단", unknown: "결과 미확인"};
     for (const event of activity) {
       const row = node("li", "", list);
-      row.className = `is-${event.status}`;
-      node("span", activityLabels[event.label] || event.label, row);
-      node("small", statusLabels[event.status] || event.status, row);
+      row.className = `is-${event.status} type-${event.type || "tool"}`;
+      const card = node("article", "", row);
+      card.className = "auto-run-message-card";
+      const header = node("div", "", card);
+      header.className = "auto-run-message-header";
+      node("strong", event.type === "agent_message" ? "에이전트" : event.type === "error" ? (event.status === "warning" ? "경고" : "오류") : mcpActivityMessage(event) || event.tool || activityLabels[event.label] || event.label, header);
+      node("small", event.type === "error" && event.status === "failed" ? "오류" : statusLabels[event.status] || event.status, header);
+      if (event.text || event.command) node("p", event.text || event.command, card).className = "auto-run-message-text";
+      if (event.raw && event.status !== "running") {
+        const logs = node("details", "", card);
+        node("summary", "원본 로그", logs);
+        node("pre", JSON.stringify(event.raw, null, 2), logs);
+      }
     }
     if (!activity.length) node("li", "아직 표시할 실행 활동이 없습니다.", list);
   }

@@ -21,6 +21,11 @@
       "screenId": "1a9e41a351f94f5c9bbd730291c12d90",
       "title": "Harness v2 오토런 세션 생성",
       "deviceType": "DESKTOP"
+    },
+    {
+      "screenId": "d50aed2c06ca4ce5ad8f022bb25ecece",
+      "title": "오토런 실행 기록 — 메신저",
+      "deviceType": "DESKTOP"
     }
   ],
   "designSystem": {

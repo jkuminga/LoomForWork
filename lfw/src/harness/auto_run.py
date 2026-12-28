@@ -838,8 +838,13 @@ def run_turn(
                     """,
                     (child.pid, identity[1] if identity else None, request_id),
                 )
+            turn_path = Path(database_path).resolve().parent / "auto-run" / "logs" / session_id / f"{request_id}.jsonl"
+            turn_path.parent.mkdir(parents=True, exist_ok=True)
+            turn_log = stack.enter_context(turn_path.open("a", encoding="utf-8"))
             assert child.stdout is not None
             for line in child.stdout:
+                turn_log.write(line)
+                turn_log.flush()
                 print(line, end="", flush=True)
                 event = json.loads(line)
                 if event.get("type") != "thread.started":

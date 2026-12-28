@@ -1558,10 +1558,11 @@ async function switchView(view, selectedWorkItemId = null, selectedRunId = null)
     state.runsWorkItemId = selectedWorkItemId;
     state.pendingRunId = selectedRunId;
     if (selectedRunId) {
-      state.runsQuery = "";
+      state.runsOffset = 0;
+      state.runsQuery = selectedRunId;
       state.runsPeriod = "";
       state.runsStatusFilter = "";
-      document.querySelector("#runs-query").value = "";
+      document.querySelector("#runs-query").value = selectedRunId;
       document.querySelector("#runs-period-options input[value='']").checked = true;
       buildRunsStatusFilters();
     }

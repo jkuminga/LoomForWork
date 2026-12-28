@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+
+<html lang="ko"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>오토런 실행 기록 — 메신저 | Harness v2</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Literata:opsz,wght@7..72,500;7..72,600;7..72,700&amp;family=Noto+Sans+KR:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-error-container": "#93000a",
+            "on-secondary-fixed-variant": "#464744",
+            "error-container": "#ffdad6",
+            "secondary-container": "#e3e3de",
+            "tertiary": "#240080",
+            "surface-bright": "#faf8ff",
+            "on-background": "#171b2b",
+            "tertiary-container": "#3900bb",
+            "inverse-surface": "#2c3041",
+            "on-secondary": "#ffffff",
+            "background": "#faf8ff",
+            "on-primary-container": "#86af99",
+            "on-primary-fixed-variant": "#274e3d",
+            "primary": "#012d1d",
+            "primary-fixed-dim": "#a5d0b9",
+            "surface-tint": "#3f6653",
+            "tertiary-fixed-dim": "#c9bfff",
+            "tertiary-fixed": "#e5deff",
+            "secondary-fixed-dim": "#c7c7c2",
+            "secondary": "#5e5f5b",
+            "on-surface-variant": "#414844",
+            "surface-dim": "#d6d9ef",
+            "inverse-primary": "#a5d0b9",
+            "on-tertiary-fixed": "#1a0063",
+            "on-tertiary": "#ffffff",
+            "outline": "#717973",
+            "on-tertiary-fixed-variant": "#441cc8",
+            "on-surface": "#171b2b",
+            "inverse-on-surface": "#eff0ff",
+            "surface-container-highest": "#dee1f8",
+            "outline-variant": "#c1c8c2",
+            "on-error": "#ffffff",
+            "surface-variant": "#dee1f8",
+            "on-tertiary-container": "#a799ff",
+            "secondary-fixed": "#e3e3de",
+            "surface": "#faf8ff",
+            "on-primary-fixed": "#002114",
+            "surface-container-lowest": "#ffffff",
+            "surface-container": "#ebedff",
+            "on-primary": "#ffffff",
+            "on-secondary-container": "#646561",
+            "surface-container-high": "#e4e7fe",
+            "primary-container": "#1b4332",
+            "surface-container-low": "#f3f2ff",
+            "primary-fixed": "#c1ecd4",
+            "error": "#ba1a1a",
+            "on-secondary-fixed": "#1b1c19"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "component-padding-x": "12px",
+            "section-gap": "48px",
+            "container-margin": "32px",
+            "component-padding-y": "8px",
+            "gutter": "16px",
+            "unit": "4px"
+          },
+          "fontFamily": {
+            "label-caps": ["Hanken Grotesk", "Noto Sans KR", "sans-serif"],
+            "display-lg": ["Literata", "Noto Sans KR", "serif"],
+            "headline-md": ["Literata", "Noto Sans KR", "serif"],
+            "body-sm": ["Hanken Grotesk", "Noto Sans KR", "sans-serif"],
+            "body-lg": ["Hanken Grotesk", "Noto Sans KR", "sans-serif"],
+            "body-md": ["Hanken Grotesk", "Noto Sans KR", "sans-serif"],
+            "code-md": ["JetBrains Mono", "monospace"],
+            "headline-lg": ["Literata", "Noto Sans KR", "serif"]
+          },
+          "fontSize": {
+            "label-caps": ["11px", { "lineHeight": "1", "letterSpacing": "0.05em", "fontWeight": "700" }],
+            "display-lg": ["40px", { "lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-md": ["24px", { "lineHeight": "1.4", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "1.5", "fontWeight": "400" }],
+            "body-lg": ["18px", { "lineHeight": "1.6", "fontWeight": "400" }],
+            "body-md": ["15px", { "lineHeight": "1.5", "fontWeight": "400" }],
+            "code-md": ["14px", { "lineHeight": "1.6", "fontWeight": "400" }],
+            "headline-lg": ["32px", { "lineHeight": "1.3", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      vertical-align: middle;
+    }
+    body {
+      font-family: "Hanken Grotesk", "Noto Sans KR", sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<!-- SideNavBar (Shared Component) -->
+<aside class="fixed left-0 top-0 h-screen w-[280px] bg-surface-container-low border-r border-outline-variant z-30">
+<div class="flex flex-col h-full py-component-padding-y px-component-padding-x">
+<!-- Brand Header -->
+<div class="flex items-center gap-3 px-3 py-3 mb-2 border-b border-outline-variant/60">
+<div class="w-8 h-8 rounded-lg bg-primary-container text-on-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]">hub</span>
+</div>
+<div class="min-w-0">
+<div class="font-headline-md text-headline-md font-bold text-primary leading-tight truncate">Harness_v2</div>
+<div class="font-label-caps text-label-caps text-secondary truncate">AI Orchestration Workspace</div>
+</div>
+</div>
+<!-- Primary Navigation -->
+<nav class="flex-1 space-y-0.5 overflow-y-auto py-1">
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined text-[18px]">dashboard</span>
+<span>Overview</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined text-[18px]">extension</span>
+<span>Features</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined text-[18px]">list_alt</span>
+<span>Work Items</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-on-tertiary-fixed-variant font-bold border-r-2 border-tertiary bg-surface-container hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">play_circle</span>
+<span>Runs</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined text-[18px]">description</span>
+<span>Evidence</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined text-[18px]">psychology</span>
+<span>Memory Candidates</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined text-[18px]">account_tree</span>
+<span>MemoryGraph</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-md text-body-md" href="#">
+<span class="material-symbols-outlined text-[18px]">history</span>
+<span>Activity Timeline</span>
+</a>
+</nav>
+<!-- Footer Navigation -->
+<div class="pt-2 mt-2 border-t border-outline-variant/60 space-y-0.5">
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-sm text-body-sm" href="#">
+<span class="material-symbols-outlined text-[18px]">analytics</span>
+<span>Health Status</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 rounded-lg text-secondary hover:bg-surface-variant transition-colors font-body-sm text-body-sm" href="#">
+<span class="material-symbols-outlined text-[18px]">terminal</span>
+<span>System Logs</span>
+</a>
+</div>
+</div>
+</aside>
+<!-- TopAppBar (Shared Component) -->
+<header class="fixed top-0 right-0 w-[calc(100%-280px)] h-14 bg-surface border-b border-outline-variant z-20">
+<div class="flex items-center justify-between px-container-margin h-full">
+<!-- Breadcrumb -->
+<div class="flex items-center gap-2 font-body-sm text-body-sm">
+<span class="text-secondary">오토런</span>
+<span class="text-outline">/</span>
+<span class="text-secondary">테스트 용</span>
+<span class="text-outline">/</span>
+<span class="text-primary font-semibold">실행 기록</span>
+</div>
+<!-- Trailing Actions -->
+<div class="flex items-center gap-3">
+<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant/60 font-code-md text-[12px] text-on-surface-variant">
+<span class="w-2 h-2 rounded-full bg-primary-container"></span>
+<span>LoomForWork</span>
+</div>
+<button class="p-1.5 rounded-lg text-secondary hover:text-primary hover:bg-surface-container-low transition-colors" title="Database">
+<span class="material-symbols-outlined text-[18px]">database</span>
+</button>
+<button class="p-1.5 rounded-lg text-secondary hover:text-primary hover:bg-surface-container-low transition-colors" title="Search">
+<span class="material-symbols-outlined text-[18px]">search</span>
+</button>
+<button class="p-1.5 rounded-lg text-secondary hover:text-primary hover:bg-surface-container-low transition-colors" title="Dark Mode">
+<span class="material-symbols-outlined text-[18px]">dark_mode</span>
+</button>
+<div class="w-7 h-7 rounded-full bg-primary-container text-on-primary flex items-center justify-center font-label-caps text-label-caps">
+          HW
+        </div>
+</div>
+</div>
+</header>
+<!-- Main Workspace -->
+<main class="ml-[280px] pt-14 min-h-screen bg-surface flex flex-col">
+<!-- Compact Header Bar -->
+<div class="bg-surface-container-low/70 border-b border-outline-variant px-container-margin py-2.5 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3 min-w-0">
+<h1 class="font-headline-md text-[18px] font-bold text-primary truncate">타임라인 출력 검증</h1>
+<span class="font-code-md text-[12px] text-secondary bg-surface-container-lowest px-2 py-0.5 rounded border border-outline-variant">WI-f4a0f2a47503</span>
+</div>
+<div class="flex items-center gap-2.5 shrink-0">
+<!-- Run Selector Dropdown -->
+<button class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant hover:border-primary text-on-surface font-body-sm text-body-sm font-medium transition-colors">
+<span class="w-2 h-2 rounded-full bg-primary-container"></span>
+<span>Run 02 · 일반 작업 · 완료</span>
+<span class="material-symbols-outlined text-[16px] text-secondary">expand_more</span>
+</button>
+<!-- Metadata Badges -->
+<span class="px-2.5 py-1 rounded-lg bg-primary-fixed/60 text-on-primary-fixed font-code-md text-[12px] font-medium border border-primary-fixed-dim">
+          GPT-6.2-Sol
+        </span>
+<span class="px-2.5 py-1 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed-variant font-label-caps text-label-caps border border-tertiary-fixed-dim">
+          High
+        </span>
+</div>
+</div>
+<!-- Messenger-Style Chronological Activity Feed (Execution Viewer Only) -->
+<div class="flex-1 px-container-margin py-4 max-w-[1280px] w-full mx-auto">
+<div class="space-y-2">
+<!-- 1. [agent_message] -->
+<div class="flex items-start gap-3">
+<div class="w-7 h-7 rounded-lg bg-primary-container text-on-primary flex items-center justify-center shrink-0 mt-0.5">
+<span class="material-symbols-outlined text-[16px]">smart_toy</span>
+</div>
+<div class="flex-1 bg-surface-container-lowest border border-outline-variant rounded-xl px-4 py-2.5">
+<div class="flex items-center justify-between mb-1">
+<div class="flex items-center gap-2">
+<span class="font-body-sm text-body-sm font-semibold text-primary">Harness Agent</span>
+<span class="font-code-md text-[11px] px-1.5 py-0.5 rounded bg-surface-container text-secondary">agent_message</span>
+</div>
+<span class="font-code-md text-[11px] text-secondary">14:20:11</span>
+</div>
+<p class="font-headline-md text-[15px] leading-relaxed text-on-surface">
+              환경 변수의 영향을 분리해 회귀 테스트를 다시 실행하겠습니다. 이후 타임라인 표시 경로를 확인하고 완료 조건과 대조하겠습니다.
+            </p>
+</div>
+</div>
+<!-- 2. [mcp_tool_call] get_work_context -->
+<div class="flex items-center gap-3 pl-10">
+<div class="flex-1 bg-surface-container-low border border-outline-variant rounded-lg px-3.5 py-2 flex items-center justify-between gap-3">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-primary-container">hub</span>
+<span class="font-code-md text-[12px] font-semibold text-primary">get_work_context</span>
+<span class="font-code-md text-[11px] px-1.5 py-0.5 rounded bg-surface-container text-secondary">mcp_tool_call</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant truncate">WI의 목표와 작업 맥락을 확인했습니다</span>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="font-code-md text-[11px] text-secondary">14:20:14</span>
+<span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed font-label-caps text-label-caps">성공</span>
+<button class="flex items-center gap-1 px-2 py-0.5 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-variant text-secondary font-body-sm text-[12px] transition-colors">
+<span class="material-symbols-outlined text-[14px]">code</span>
+<span>원본 로그</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 3. [error] -->
+<div class="flex items-center gap-3 pl-10">
+<div class="flex-1 bg-error-container border border-error rounded-lg px-3.5 py-2 flex items-center justify-between gap-3">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-on-error-container">error</span>
+<span class="font-code-md text-[11px] px-1.5 py-0.5 rounded bg-surface-container-lowest/70 text-on-error-container font-medium">error</span>
+<span class="font-body-sm text-body-sm font-medium text-on-error-container truncate">테스트 DB 경로가 예상값과 다릅니다</span>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="font-code-md text-[11px] text-on-error-container/80">14:20:19</span>
+<span class="px-2 py-0.5 rounded-full bg-error text-on-error font-label-caps text-label-caps">실패</span>
+<button class="flex items-center gap-1 px-2 py-0.5 rounded border border-error/40 bg-surface-container-lowest/80 hover:bg-surface-container-lowest text-on-error-container font-body-sm text-[12px] transition-colors">
+<span class="material-symbols-outlined text-[14px]">code</span>
+<span>원본 로그</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 4. [command_execution] -->
+<div class="flex items-center gap-3 pl-10">
+<div class="flex-1 bg-surface-container-low border border-outline-variant rounded-lg px-3.5 py-2 flex items-center justify-between gap-3">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-primary-container">terminal</span>
+<code class="font-code-md text-[12px] text-primary bg-surface-container-lowest px-2 py-0.5 rounded border border-outline-variant/70 truncate">/bin/zsh -lc "python -m unittest discover -s tests"</code>
+<span class="font-code-md text-[11px] px-1.5 py-0.5 rounded bg-surface-container text-secondary shrink-0">command_execution</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant shrink-0">테스트 6개 통과</span>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="font-code-md text-[11px] text-secondary">14:20:42</span>
+<span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed font-label-caps text-label-caps">성공</span>
+<button class="flex items-center gap-1 px-2 py-0.5 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-variant text-secondary font-body-sm text-[12px] transition-colors">
+<span class="material-symbols-outlined text-[14px]">code</span>
+<span>원본 로그</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 5. [tool_call] -->
+<div class="flex items-center gap-3 pl-10">
+<div class="flex-1 bg-surface-container-low border border-outline-variant rounded-lg px-3.5 py-2 flex items-center justify-between gap-3">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-primary-container">build</span>
+<span class="font-body-sm text-body-sm font-medium text-on-surface">exec · 도구 실행을 완료했습니다</span>
+<span class="font-code-md text-[11px] px-1.5 py-0.5 rounded bg-surface-container text-secondary">tool_call</span>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="font-code-md text-[11px] text-secondary">14:20:51</span>
+<span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed font-label-caps text-label-caps">성공</span>
+<button class="flex items-center gap-1 px-2 py-0.5 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-variant text-secondary font-body-sm text-[12px] transition-colors">
+<span class="material-symbols-outlined text-[14px]">code</span>
+<span>원본 로그</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 6. [mcp_tool_call] Failed MCP card + Anchored Terminal Popover beside it -->
+<div class="flex items-start gap-4 pl-10">
+<!-- Left: Failed MCP Card -->
+<div class="flex-1 bg-error-container border border-error rounded-lg px-3.5 py-2 flex items-center justify-between gap-3">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-on-error-container">hub</span>
+<span class="font-code-md text-[12px] font-semibold text-on-error-container">save_review_plan</span>
+<span class="font-code-md text-[11px] px-1.5 py-0.5 rounded bg-surface-container-lowest/70 text-on-error-container">mcp_tool_call</span>
+<span class="font-body-sm text-body-sm font-medium text-on-error-container truncate">결과 등록 계획 저장에 실패했습니다</span>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="font-code-md text-[11px] text-on-error-container/80">14:21:05</span>
+<span class="px-2 py-0.5 rounded-full bg-error text-on-error font-label-caps text-label-caps">실패</span>
+<button class="flex items-center gap-1 px-2 py-0.5 rounded border border-error/40 bg-surface-container-lowest text-on-error-container font-body-sm text-[12px] font-semibold">
+<span class="material-symbols-outlined text-[14px]">code</span>
+<span>원본 로그</span>
+</button>
+</div>
+</div>
+<!-- Right: Anchored Terminal Popover (beside failed card, not obscuring others) -->
+<div class="w-[460px] shrink-0 bg-on-background text-inverse-on-surface rounded-xl border border-inverse-surface overflow-hidden shadow-sm">
+<div class="flex items-center justify-between px-3 py-1.5 bg-inverse-surface border-b border-outline/30">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-error"></span>
+<span class="font-code-md text-[12px] font-medium text-inverse-on-surface">save_review_plan · 실패</span>
+</div>
+<div class="flex items-center gap-1">
+<button class="p-1 rounded hover:bg-on-background/40 text-inverse-on-surface/80 hover:text-inverse-on-surface transition-colors" title="복사">
+<span class="material-symbols-outlined text-[15px]">content_copy</span>
+</button>
+<button class="p-1 rounded hover:bg-on-background/40 text-inverse-on-surface/80 hover:text-inverse-on-surface transition-colors" title="닫기">
+<span class="material-symbols-outlined text-[15px]">close</span>
+</button>
+</div>
+</div>
+<pre class="p-3 font-code-md text-[11px] leading-relaxed text-inverse-on-surface overflow-x-auto max-h-[120px]"><code>{
+  "id": "item_06",
+  "type": "mcp_tool_call",
+  "server": "harness-state",
+  "tool": "save_review_plan",
+  "arguments": { "wi_id": "WI-f4a0f2a47503" },
+  "result": null,
+  "error": { "message": "결과 등록 계획 저장에 실패했습니다" },
+  "status": "failed"
+}</code></pre>
+</div>
+</div>
+<!-- 7. [agent_message] Final full assistant card -->
+<div class="flex items-start gap-3">
+<div class="w-7 h-7 rounded-lg bg-primary-container text-on-primary flex items-center justify-center shrink-0 mt-0.5">
+<span class="material-symbols-outlined text-[16px]">smart_toy</span>
+</div>
+<div class="flex-1 bg-surface-container-lowest border border-outline-variant rounded-xl px-4 py-2.5">
+<div class="flex items-center justify-between mb-1">
+<div class="flex items-center gap-2">
+<span class="font-body-sm text-body-sm font-semibold text-primary">Harness Agent</span>
+<span class="font-code-md text-[11px] px-1.5 py-0.5 rounded bg-surface-container text-secondary">agent_message</span>
+</div>
+<span class="font-code-md text-[11px] text-secondary">14:21:35</span>
+</div>
+<p class="font-headline-md text-[15px] leading-relaxed text-on-surface">
+              환경 설정을 분리한 뒤 테스트 6개가 통과했습니다. 타임라인 생성 경로를 확인했습니다. 실제 브라우저 시각 검증은 수행하지 않았습니다.
+            </p>
+</div>
+</div>
+<!-- 8. CENTERED room-wide system notice -->
+<div class="py-2 text-center">
+<div class="font-body-sm text-body-sm font-semibold text-primary">Run 02 종료 · 성공 · 01:24</div>
+<div class="font-code-md text-[12px] text-secondary">입력 12,480 · 캐시 입력 8,320 · 출력 1,260 토큰</div>
+</div>
+<!-- 9. System separator below -->
+<div class="flex items-center gap-3 py-1">
+<div class="flex-1 h-px bg-outline-variant"></div>
+<span class="font-label-caps text-label-caps text-on-tertiary-fixed-variant bg-tertiary-fixed px-3 py-1 rounded-full">
+            Run 03 · 최종 검토 시작
+          </span>
+<div class="flex-1 h-px bg-outline-variant"></div>
+</div>
+<!-- 10. [mcp_tool_call] Currently running card -->
+<div class="flex items-center gap-3 pl-10">
+<div class="flex-1 bg-surface-container-lowest border-2 border-tertiary rounded-lg px-3.5 py-2 flex items-center justify-between gap-3">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-tertiary animate-spin">progress_activity</span>
+<span class="font-code-md text-[12px] font-semibold text-tertiary">get_postflight_status</span>
+<span class="font-code-md text-[11px] px-1.5 py-0.5 rounded bg-tertiary-fixed text-on-tertiary-fixed-variant">mcp_tool_call</span>
+<span class="font-body-sm text-body-sm text-on-surface truncate">WI의 완료 조건과 마감 상태를 확인하고 있습니다</span>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="font-code-md text-[11px] text-secondary">14:21:38</span>
+<span class="px-2.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant font-label-caps text-label-caps">진행 중</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</body></html>
