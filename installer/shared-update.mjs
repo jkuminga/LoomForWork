@@ -144,17 +144,13 @@ function updateConfig(text, baseline, desired, legacyHarnessRoot) {
       if (equal(oldValue, nextValue)) continue;
       if (!own(nextTable, key)) fail(".codex/config.toml", `${server}.${key} 삭제는 지원하지 않음`, "UNSUPPORTED_CHANGE", `${server}.${key}`);
       const path = `mcp_servers.${server}.${key}`;
-      if (Array.isArray(nextValue)) {
+      if (Array.isArray(nextValue) && Array.isArray(oldValue)) {
         if (tomlArrayHasComment(text, server, key)) fail(".codex/config.toml", `${server}.${key} 배열 안에 주석이 있음`, "TOML_ARRAY_COMMENT", `${server}.${key}`);
-        if (!Array.isArray(oldValue) || !equal(nextValue.slice(0, oldValue.length), oldValue)) {
-          fail(".codex/config.toml", `${server}.${key} 배열의 추가 외 변경은 지원하지 않음`, "UNSUPPORTED_CHANGE", `${server}.${key}`);
-        }
-        for (let index = oldValue.length; index < nextValue.length; index++) {
-          text = editToml(text, `${path}.[${index}]`, nextValue[index]);
-        }
-      } else {
-        text = editToml(text, path, nextValue);
       }
+      // The server's baseline hash was verified above. Replace this managed
+      // value in place so insertions, reordering and removals all follow the
+      // release template while unrelated settings and comments stay intact.
+      text = editToml(text, path, nextValue);
       try { parsed = parseToml(text); } catch { fail(".codex/config.toml", "편집 결과 TOML 형식이 잘못됨", "INVALID_CONFIG"); }
     }
   }
