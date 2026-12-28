@@ -915,8 +915,8 @@
         node("strong", `턴 종료 · ${state[turn.run_status] || (turn.request_status === "cancelled" ? "중단" : "완료")}`, notice);
         if (result.usage) {
           const format = value => Number.isInteger(value) ? value.toLocaleString("ko-KR") : "미제공";
-          node("p", `입력 ${format(result.usage.input_tokens)} · 캐시 입력 ${format(result.usage.cached_input_tokens)} · 출력 ${format(result.usage.output_tokens)} 토큰`, notice);
-          notice.title = "Codex가 보고한 사용량입니다. 캐시 입력은 입력 토큰에 포함됩니다.";
+          node("p", `대화 누적 사용량 · 입력 ${format(result.usage.input_tokens)} · 캐시 입력 ${format(result.usage.cached_input_tokens)} · 출력 ${format(result.usage.output_tokens)} 토큰`, notice);
+          notice.title = "현재 턴 종료 시점의 Codex 대화 누적 사용량이며, 이전 턴 사용량을 포함합니다. 캐시 입력은 입력 토큰에 포함됩니다.";
         } else node("p", "토큰 사용량이 제공되지 않았습니다.", notice);
       }
     } catch (error) {
