@@ -28,6 +28,7 @@
   let activityFetch = 0;
   const activityLoads = new WeakSet();
   const turnActivity = new Map();
+  const activityViewStates = new Map();
   let poll = null;
   let active = false;
   let submitting = false;
@@ -36,10 +37,170 @@
   let controlError = "";
   const labels = { queued: "시작 대기", pending: "대기", running: "실행 중", pause_requested: "중지 요청됨", cancelled: "종료", paused: "일시정지", completed: "완료", succeeded: "성공", interrupted: "중단", failed: "실패" };
 
+  // Only an observed transition opens a popup; historical completions stay quiet.
+  const completionStatuses = new Map();
+  const completionQueue = [];
+  const completionNotified = new Set();
+  let completionSession = null;
+  let completionSnapshot = null;
+  let completionBusy = false;
+  let completionError = "";
+  let completionFocus = null;
+  const completionDialog = document.createElement("dialog");
+  completionDialog.className = "auto-run-completion";
+  completionDialog.id = "auto-run-completion-dialog";
+  completionDialog.setAttribute("aria-labelledby", "auto-run-completion-title");
+  document.body.append(completionDialog);
+  completionDialog.addEventListener("close", () => {
+    completionSession = null;
+    completionSnapshot = null;
+    completionError = "";
+    if (completionFocus?.isConnected) completionFocus.focus({preventScroll: true});
+    showNextCompletion();
+  });
+
+  function observeCompletions(values) {
+    for (const value of values) {
+      const previous = completionStatuses.get(value.id);
+      completionStatuses.set(value.id, value.status);
+      if (completionSession?.id === value.id) {
+        completionSession = {...completionSession, ...value};
+        renderCompletion();
+      }
+      if (previous && previous !== "completed" && value.status === "completed" && !completionNotified.has(value.id)) {
+        completionNotified.add(value.id);
+        completionQueue.push(value);
+      }
+    }
+    showNextCompletion();
+  }
+
+  function showNextCompletion() {
+    if (!active || completionDialog.open || !completionQueue.length) return;
+    completionSession = completionQueue.shift();
+    completionFocus = document.activeElement;
+    renderCompletion();
+    completionDialog.showModal();
+  }
+
+  function renderCompletion() {
+    const session = completionSession;
+    if (!session) return;
+    const snapshot = JSON.stringify([session, completionBusy, completionError]);
+    if (snapshot === completionSnapshot) return;
+    completionSnapshot = snapshot;
+    const focusKey = completionDialog.contains(document.activeElement) ? document.activeElement.dataset.action : null;
+    completionDialog.replaceChildren();
+    const header = node("header", "", completionDialog);
+    node("span", "✓", header).className = "auto-run-completion-check";
+    const close = node("button", "×", header);
+    close.className = "auto-run-completion-close";
+    close.type = "button";
+    close.dataset.action = "close";
+    close.setAttribute("aria-label", "완료 알림 닫기");
+    close.addEventListener("click", () => completionDialog.close());
+    node("h2", "오토런이 완료되었습니다", header).id = "auto-run-completion-title";
+    node("p", "선택한 모든 WI의 작업이 완료되었습니다.", header);
+    node("strong", session.name || `세션 ${session.id.slice(0, 8)}`, header).className = "auto-run-completion-name";
+    const body = node("div", "", completionDialog);
+    body.className = "auto-run-completion-body";
+    const metrics = node("div", "", body);
+    metrics.className = "auto-run-completion-metrics";
+    const count = session.completed_wi_count ?? session.items?.filter(item => item.status === "completed").length ?? 0;
+    const total = session.total_wi_count ?? session.items?.length ?? count;
+    for (const [label, value] of [["완료한 WI", `${count} / ${total}개 완료`], ["소요 시간", detailElapsed(session)]]) {
+      const metric = node("div", "", metrics);
+      node("small", label, metric);
+      node("strong", value, metric);
+    }
+    const state = ["published", "failed", "skipped"].includes(session.publish_status) ? session.publish_status : "publishing";
+    const panel = node("section", "", body);
+    panel.className = `auto-run-completion-publication is-${state}`;
+    panel.setAttribute("aria-live", "polite");
+    const titles = {published: "PR 게시 완료", publishing: "PR 게시 중", failed: "PR 게시 실패", skipped: "변경 없음 · PR 생략"};
+    const publicationBadge = node("strong", titles[state], panel);
+    publicationBadge.className = "auto-run-completion-badge";
+    pill(publicationBadge, "status", state);
+    const messages = {
+      published: "작업 결과를 게시하고 PR을 생성했습니다.",
+      publishing: "작업 결과를 원격 저장소에 게시하고 PR을 생성하고 있습니다.",
+      failed: "작업은 완료됐지만 PR 게시에 실패했습니다.",
+      skipped: "게시할 변경사항이 없어 PR을 생성하지 않았습니다.",
+    };
+    node("h3", messages[state], panel);
+    if (state === "failed") {
+      node("p", session.publish_error || "게시 상태를 확인한 뒤 다시 시도해 주세요.", panel);
+      node("p", "완료된 WI와 작업 커밋은 보존되어 있습니다.", panel);
+    } else if (state === "publishing") node("p", "게시 결과가 준비되면 이 창에서 확인할 수 있습니다.", panel);
+    if (completionError) node("p", completionError, panel).setAttribute("role", "alert");
+    const footer = node("footer", "", completionDialog);
+    function button(text, key, handler, primary = false) {
+      const element = node("button", text, footer);
+      element.type = "button";
+      element.dataset.action = key;
+      element.className = primary ? "primary-button" : "secondary-button";
+      element.addEventListener("click", handler);
+      return element;
+    }
+    button("닫기", "dismiss", () => completionDialog.close());
+    const openDetails = () => {
+      location.hash = `auto-run/${session.id}`;
+      completionDialog.close();
+    };
+    button("세션 상세 보기", "details", openDetails);
+    if (state === "published" && /^https?:\/\//i.test(session.pr_url || "")) {
+      const link = node("a", "PR 열기 ↗", footer);
+      link.className = "primary-button";
+      link.href = session.pr_url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.dataset.action = "pr";
+    } else if (state === "failed") {
+      button(completionBusy ? "재시도 중…" : "PR 게시 재시도", "retry", retryCompletionPublication, true).disabled = completionBusy;
+    } else if (state === "skipped") button("실행 기록 보기", "records", openDetails, true);
+    else if (state === "publishing") button("PR 게시 중", "publishing", () => {}, true).disabled = true;
+    if (focusKey) [...completionDialog.querySelectorAll("[data-action]")].find(element => element.dataset.action === focusKey)?.focus({preventScroll: true});
+  }
+
+  async function retryCompletionPublication() {
+    if (completionBusy || !completionSession) return;
+    const id = completionSession.id;
+    completionBusy = true;
+    completionError = "";
+    renderCompletion();
+    try {
+      const result = await api(`/api/auto-run/sessions/${encodeURIComponent(id)}/publish`, {method: "POST"});
+      if (completionSession?.id === id) completionSession = result;
+    } catch (error) {
+      if (completionSession?.id === id) completionError = error.message;
+    } finally {
+      completionBusy = false;
+      renderCompletion();
+      refresh();
+    }
+  }
+
   function node(tag, text, parent) {
     const element = document.createElement(tag);
     if (text) element.textContent = text;
     parent.append(element);
+    return element;
+  }
+
+  // Shared semantic appearance, independent of the section rendering a pill.
+  function pill(element, category, value = "", compact = false) {
+    const tones = {
+      pending: "waiting", queued: "waiting", running: "active", claimed: "active", publishing: "active",
+      completed: "success", succeeded: "success", published: "success", passed: "success", closed: "success",
+      paused: "warning", warning: "warning", pause_requested: "stopping",
+      failed: "danger", cancelled: "neutral", interrupted: "neutral", skipped: "neutral", waived: "neutral", unknown: "neutral",
+    };
+    element.classList.add("harness-pill");
+    element.dataset.pillCategory = category;
+    element.dataset.pillSize = compact ? "compact" : "default";
+    element.dataset.pillTone = category === "kind" ? (value === "final_check" ? "review" : "work")
+      : category === "status" ? tones[value] || "neutral" : "neutral";
+    element.dataset.pillBusy = String(category === "status" && ["running", "claimed", "publishing"].includes(value));
     return element;
   }
 
@@ -58,6 +219,143 @@
   function available(item) {
     return !item.assigned_session_id && (item.status === "ready" || item.is_draft);
   }
+
+  const wiPreview = node("section", "", document.body);
+  wiPreview.id = "auto-run-wi-preview";
+  wiPreview.className = "auto-run-wi-preview";
+  wiPreview.setAttribute("popover", "manual");
+  wiPreview.setAttribute("role", "tooltip");
+  wiPreview.tabIndex = -1;
+  let previewAnchor = null;
+  let previewVersion = 0;
+  let previewCloseTimer = null;
+  const previewCache = new Map();
+
+  function closeWIPreview() {
+    clearTimeout(previewCloseTimer);
+    previewVersion++;
+    previewAnchor?.setAttribute("aria-expanded", "false");
+    previewAnchor?.removeAttribute("aria-describedby");
+    previewAnchor = null;
+    if (wiPreview.matches(":popover-open")) wiPreview.hidePopover();
+  }
+
+  function positionWIPreview() {
+    if (!previewAnchor?.isConnected) { closeWIPreview(); return; }
+    const rect = previewAnchor.getBoundingClientRect();
+    const workspace = previewAnchor.closest(".auto-run-create-body")?.getBoundingClientRect();
+    const top = Math.max(8, workspace?.top ?? 0, document.querySelector(".top-bar")?.getBoundingClientRect().bottom ?? 0);
+    const bottom = Math.min(window.innerHeight - 8, document.querySelector(".auto-run-create-actions")?.getBoundingClientRect().top ?? window.innerHeight);
+    if (rect.bottom <= top || rect.top >= bottom || rect.right <= 0 || rect.left >= window.innerWidth) { closeWIPreview(); return; }
+    wiPreview.style.width = `${Math.min(400, window.innerWidth - 24)}px`;
+    wiPreview.style.maxHeight = `${Math.min(440, Math.max(80, bottom - top))}px`;
+    const card = wiPreview.getBoundingClientRect();
+    let left, cardTop;
+    if (rect.right + 12 + card.width <= window.innerWidth - 12 || rect.left - card.width - 12 >= 12) {
+      left = rect.right + 12 + card.width <= window.innerWidth - 12 ? rect.right + 12 : rect.left - card.width - 12;
+      cardTop = Math.max(top, Math.min(rect.top - 12, bottom - card.height));
+    } else {
+      // On narrow screens use the space above/below, keeping the trigger
+      // accessible instead of placing a top-layer card over its button.
+      left = rect.right - card.width;
+      const below = bottom - rect.bottom - 8;
+      const above = rect.top - top - 8;
+      const openBelow = below >= Math.min(card.height, 180) || below >= above;
+      wiPreview.style.maxHeight = `${Math.max(0, Math.min(440, openBelow ? below : above))}px`;
+      cardTop = openBelow ? rect.bottom + 8 : rect.top - 8 - wiPreview.getBoundingClientRect().height;
+    }
+    wiPreview.style.left = `${Math.max(12, Math.min(left, window.innerWidth - card.width - 12))}px`;
+    wiPreview.style.top = `${cardTop}px`;
+  }
+
+  function schedulePreviewClose() {
+    clearTimeout(previewCloseTimer);
+    previewCloseTimer = setTimeout(() => {
+      if (!previewAnchor?.matches(":hover, :focus") && !wiPreview.matches(":hover, :focus-within")) closeWIPreview();
+    }, 180);
+  }
+
+  function renderWIPreview(item, criteria = null, error = "") {
+    wiPreview.replaceChildren();
+    node("code", item.id, wiPreview).className = "auto-run-wi-preview-id";
+    node("h3", item.title, wiPreview);
+    const meta = node("div", "", wiPreview);
+    meta.className = "auto-run-wi-preview-meta";
+    badgeFor(item, meta);
+    if (item.kind) node("span", {implementation: "구현", bug: "버그 수정", research: "조사", decision: "결정", refactor: "리팩터링", migration: "이전", verification: "검증", maintenance: "유지보수"}[item.kind] || item.kind, meta);
+    for (const [label, text] of [["목표", item.goal], ["설명", item.description], ["다음 행동", item.next_action]]) {
+      if (!text) continue;
+      node("h4", label, wiPreview);
+      node("p", text, wiPreview);
+    }
+    node("h4", "완료 조건", wiPreview);
+    if (error) {
+      const message = node("p", error, wiPreview);
+      message.className = "auto-run-wi-preview-error";
+      message.setAttribute("role", "alert");
+    } else if (criteria === null) node("p", "상세 정보를 불러오는 중…", wiPreview);
+    else if (!criteria.length) node("p", item.is_draft ? "Draft WI입니다. 실행 전 완료 조건을 구체화합니다." : "등록된 완료 조건이 없습니다.", wiPreview);
+    else {
+      const list = node("ol", "", wiPreview);
+      for (const criterion of criteria) node("li", criterion.description, list);
+    }
+    positionWIPreview();
+  }
+
+  async function openWIPreview(button, item) {
+    clearTimeout(previewCloseTimer);
+    if (previewAnchor === button && wiPreview.matches(":popover-open")) return;
+    closeWIPreview();
+    previewAnchor = button;
+    const version = ++previewVersion;
+    button.setAttribute("aria-expanded", "true");
+    button.setAttribute("aria-describedby", wiPreview.id);
+    wiPreview.showPopover();
+    renderWIPreview(item);
+    try {
+      let cached = previewCache.get(item.id);
+      if (!cached || Date.now() - cached.savedAt > 10000) {
+        cached = {data: await api(`/api/work-items/${encodeURIComponent(item.id)}`), savedAt: Date.now()};
+        previewCache.set(item.id, cached);
+      }
+      if (version === previewVersion) renderWIPreview(cached.data.work_item, cached.data.acceptance_criteria || []);
+    } catch (error) {
+      if (version === previewVersion) renderWIPreview(item, null, `상세 정보를 불러오지 못했습니다. ${error.message}`);
+    }
+  }
+
+  function addWIPreviewButton(parent, item) {
+    const button = node("button", "ⓘ", parent);
+    button.type = "button";
+    button.className = "auto-run-wi-info";
+    button.setAttribute("aria-label", `${item.title} 상세 정보`);
+    button.setAttribute("aria-expanded", "false");
+    button.addEventListener("pointerenter", event => { if (event.pointerType !== "touch") openWIPreview(button, item); });
+    button.addEventListener("focus", () => openWIPreview(button, item));
+    button.addEventListener("click", () => openWIPreview(button, item));
+    button.addEventListener("pointerleave", schedulePreviewClose);
+    button.addEventListener("blur", schedulePreviewClose);
+    button.addEventListener("keydown", event => {
+      if (event.key === "ArrowDown") { event.preventDefault(); wiPreview.focus(); }
+    });
+  }
+
+  wiPreview.addEventListener("pointerenter", () => clearTimeout(previewCloseTimer));
+  wiPreview.addEventListener("pointerleave", schedulePreviewClose);
+  wiPreview.addEventListener("focusout", schedulePreviewClose);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && previewAnchor) {
+      if (wiPreview.contains(document.activeElement)) previewAnchor.focus();
+      closeWIPreview();
+    }
+  });
+  document.addEventListener("pointerdown", event => {
+    if (previewAnchor && !previewAnchor.contains(event.target) && !wiPreview.contains(event.target)) closeWIPreview();
+  });
+  window.addEventListener("resize", () => { if (previewAnchor) positionWIPreview(); });
+  window.addEventListener("scroll", event => {
+    if (previewAnchor && !wiPreview.contains(event.target)) positionWIPreview();
+  }, true);
 
   function modelPickerContent(parent, label, model) {
     const provider = model?.provider || (/^(?:gpt-|o[1-9](?:-|$)|codex(?:-|$))/i.test(model?.id || "") ? "openai" : "");
@@ -310,7 +608,9 @@
       const model = node("div", "", controls);
       model.dataset.label = `${entry.title} 모델`;
       fillModelSelect(model, entry.model, true);
-      const effort = node("select", "", controls);
+      const effortFrame = node("div", "", controls);
+      effortFrame.className = "auto-run-effort-frame";
+      const effort = node("select", "", effortFrame);
       effort.className = "auto-run-effort-select";
       effort.setAttribute("aria-label", `${entry.title} 추론 수준`);
       fillEffortSelect(effort, entry.model || defaultModel.value, entry.reasoning_effort, true);
@@ -353,10 +653,11 @@
         }
       }
     }
+    closeWIPreview();
     options.replaceChildren();
     const query = search.value.trim().toLowerCase();
     const groups = new Map(data.features.map(feature => [feature.id, {title: feature.title, items: []}]));
-    groups.set(null, {title: "미분류 WI", items: []});
+    groups.set(null, {title: "Feature 미지정", items: []});
     for (const item of data.work_items) (groups.get(item.feature_id) || groups.get(null)).items.push(item);
     const checkedIds = new Set(selected.map(entry => entry.work_item_id));
     for (const [id, group] of groups) {
@@ -384,17 +685,20 @@
       node("span", `${count}/${eligible.length}`, header).className = "auto-run-feature-count";
       if (collapsed.has(id) && !query) continue;
       for (const item of matching) {
-        const choice = node("label", "", section);
+        const choice = node("div", "", section);
         choice.className = "auto-run-wi-choice";
-        const input = node("input", "", choice);
+        const label = node("label", "", choice);
+        label.className = "auto-run-wi-label";
+        const input = node("input", "", label);
         input.type = "checkbox";
         input.checked = checkedIds.has(item.id);
         input.disabled = !available(item);
-        node("span", item.title, choice).title = item.title;
+        node("span", item.title, label).title = item.title;
         if (item.assigned_session_id) {
           choice.classList.add("is-disabled");
           node("small", "다른 세션에 배정됨", choice);
         } else badgeFor(item, choice);
+        addWIPreviewButton(choice, item);
         input.addEventListener("change", () => setSelected([item], input.checked));
       }
     }
@@ -585,6 +889,7 @@
   }
 
   function renderCards() {
+    document.querySelector("#visible-count").textContent = `${sessions.length} sessions`;
     const snapshot = JSON.stringify([sessionFilter, sessions]);
     if (snapshot !== renderedSessions) {
       const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.sessionId : null;
@@ -605,6 +910,16 @@
     }
   }
 
+  const timelineConnections = new ResizeObserver(entries => {
+    for (const {target} of entries) {
+      const items = [...target.children];
+      for (let index = 0; index < items.length; index++) {
+        const next = items[index + 1];
+        items[index].classList.toggle("has-next-in-row", Boolean(next && Math.abs(items[index].offsetTop - next.offsetTop) < 2));
+      }
+    }
+  });
+
   function renderDetail(session) {
     latestDetail = session;
     const {activity = [], ...sessionData} = session || {};
@@ -617,30 +932,65 @@
       return;
     }
     renderedDetail = snapshot;
+    const previousWorkspace = detail.querySelector(".auto-run-turn-workspace");
+    const previousEvents = previousWorkspace?.querySelector(".auto-run-live-events");
+    rememberActivityPosition(previousEvents);
+    const previousEventsTop = previousEvents?.scrollTop || 0;
+    const scrollParents = [];
+    for (let parent = detail.parentElement; parent; parent = parent.parentElement) {
+      if (parent.scrollHeight > parent.clientHeight) scrollParents.push([parent, parent.scrollTop, parent.scrollLeft]);
+    }
     const previousError = detail.querySelector(".auto-run-error-details");
     const errorWasOpen = previousError?.open && previousError.dataset.reason === session?.pause_reason;
     detail.replaceChildren();
     if (!session) return;
     document.querySelector("#dock-summary").textContent = `오토런 · ${labels[session.status] || session.status}`;
-    const header = node("div", "", detail);
+    const summary = node("section", "", detail);
+    summary.className = "auto-run-panel auto-run-session-summary";
+    summary.setAttribute("aria-label", "세션 정보");
+    const header = node("div", "", summary);
     header.className = "auto-run-detail-header";
-    node("h2", session.name || `세션 ${session.id.slice(0, 8)}`, header);
-    node("span", labels[session.status] || session.status, header).className = "auto-run-state-pill";
-    const metrics = node("div", "", detail);
+    const identity = node("div", "", header);
+    identity.className = "auto-run-session-identity";
+    node("h2", session.name || "오토런 세션", identity);
+    pill(node("code", session.id.slice(0, 8), identity), "id").title = session.id;
+    const stateGroup = node("div", "", header);
+    stateGroup.className = "auto-run-session-statuses";
+    function statusBadge(label, value, status) {
+      const group = node("div", "", stateGroup);
+      group.className = "auto-run-session-status";
+      node("span", label, group);
+      const badge = node("strong", value, group);
+      badge.className = `auto-run-summary-badge is-${status}`;
+      pill(badge, "status", status);
+    }
+    statusBadge("작업", labels[session.status] || session.status, session.status);
+    const publicationLabels = {pending: "게시 대기", publishing: "게시 중", published: "게시 완료", failed: "게시 실패", skipped: "변경 없음 · PR 생략"};
+    if (session.status === "completed") {
+      statusBadge("PR", publicationLabels[session.publish_status] || "게시 대기", session.publish_status || "pending");
+      if (session.publish_status === "published" && /^https?:\/\//i.test(session.pr_url || "")) {
+        const link = node("a", "PR 보기 ↗", stateGroup);
+        link.className = "primary-button auto-run-summary-pr";
+        link.href = session.pr_url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+    }
+    const metrics = node("div", "", summary);
     metrics.className = "auto-run-detail-metrics";
     const completed = session.items.filter(item => item.status === "completed").length;
-    for (const [name, value] of [["완료", `${completed} / ${session.items.length}`], ["소요 시간", detailElapsed(session)], ["에이전트", "Codex"]]) {
+    for (const [name, value] of [["완료한 WI", `${completed} / ${session.items.length}`], ["소요 시간", detailElapsed(session)], ["에이전트", "Codex"]]) {
       const metric = node("div", "", metrics);
       node("small", name, metric);
       const output = node("strong", value, metric);
       if (name === "소요 시간") output.className = "auto-run-detail-clock";
     }
-    const progress = node("progress", "", detail);
+    const progress = node("progress", "", summary);
     progress.className = "auto-run-detail-progress";
     progress.max = Math.max(session.items.length, 1);
     progress.value = completed;
     progress.setAttribute("aria-label", "완료한 작업 항목");
-    const controls = node("div", "", detail);
+    const controls = node("div", "", summary);
     controls.className = "auto-run-detail-actions";
     const action = (name, path, disabled = false) => {
       const button = node("button", name, controls);
@@ -658,22 +1008,14 @@
       if (session.process_problem) node("p", session.process_problem, controls);
     }
     if (session.status === "completed") {
-      const publicationLabels = {pending: "게시 대기", publishing: "게시 중", published: "게시 완료", failed: "게시 실패", skipped: "변경 없음 · PR 생략"};
-      node("p", publicationLabels[session.publish_status] || session.publish_status, controls);
-      if (session.pr_url) {
-        const link = node("a", "PR 열기", controls);
-        link.href = session.pr_url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-      }
       if (session.publish_error) node("p", session.publish_error, controls).setAttribute("role", "alert");
       if (["failed", "pending", "publishing"].includes(session.publish_status)) action("PR 게시 재시도", "publish");
     }
     if (controlError) node("p", controlError, controls).setAttribute("role", "alert");
     if (session.pause_reason) {
-      node("p", session.pause_message || session.pause_reason, detail);
+      node("p", session.pause_message || session.pause_reason, summary);
       if (session.pause_message && session.pause_message !== session.pause_reason) {
-        const diagnostics = node("details", "", detail);
+        const diagnostics = node("details", "", summary);
         diagnostics.className = "auto-run-error-details";
         diagnostics.dataset.reason = session.pause_reason;
         diagnostics.open = Boolean(errorWasOpen);
@@ -683,7 +1025,10 @@
     }
     const current = session.status === "cancelled" ? null : session.items.find(item => item.work_item_id === session.current_work_item_id);
     const selectedItem = session.items.find(item => item.work_item_id === inspectedWI) || current || session.items.at(-1);
-    const timelineHeader = node("div", "", detail);
+    const execution = node("section", "", detail);
+    execution.className = "auto-run-panel auto-run-session-execution";
+    execution.setAttribute("aria-label", "실행 타임라인 및 작업 기록");
+    const timelineHeader = node("div", "", execution);
     timelineHeader.className = "auto-run-detail-heading";
     node("h3", "실행 타임라인", timelineHeader);
     if (current) {
@@ -700,8 +1045,10 @@
       [...detail.querySelectorAll(".auto-run-timeline-card")].find(button => button.dataset.wiId === id)?.focus();
     }
 
-    const rows = node("ol", "", detail);
+    timelineConnections.disconnect();
+    const rows = node("ol", "", execution);
     rows.className = "auto-run-detail-timeline";
+    timelineConnections.observe(rows);
     for (const item of session.items) {
       const isCurrent = item === current;
       const status = session.status === "cancelled" && item.status !== "completed" ? "cancelled"
@@ -713,13 +1060,31 @@
       button.dataset.wiId = item.work_item_id;
       button.setAttribute("aria-pressed", String(item === selectedItem));
       if (isCurrent) button.setAttribute("aria-current", "step");
-      node("small", String(item.sort_order).padStart(2, "0"), button);
-      node("strong", item.title, button);
-      node("span", labels[status] || status, button);
-      button.addEventListener("click", () => choose(item.work_item_id));
+      const top = node("div", "", button);
+      top.className = "auto-run-timeline-top";
+      node("small", String(item.sort_order).padStart(2, "0"), top).className = "auto-run-timeline-number";
+      const timelineStatus = node("span", labels[status] || status, top);
+      timelineStatus.className = "auto-run-timeline-status";
+      pill(timelineStatus, "status", status, true);
+      node("strong", item.title, button).className = "auto-run-timeline-title";
+      let note = "실행 기록 보기 →";
+      if (status === "pending" || status === "queued") {
+        const pending = session.items.filter(entry => entry.status !== "completed");
+        note = `대기열 #${pending.indexOf(item) + 1}`;
+      } else if (status === "completed") note = item.commit_id ? `커밋 ${item.commit_id.slice(0, 8)}` : "작업 완료";
+      else if (status === "running") note = "Live Execution 보기 →";
+      else if (status === "failed") note = "실패 기록 보기 →";
+      node("span", note, button).className = "auto-run-timeline-note";
+      button.addEventListener("click", () => {
+        choose(item.work_item_id);
+        if (!["pending", "queued"].includes(status)) {
+          const record = detail.querySelector(".auto-run-inspector");
+          record.scrollIntoView({block: "start", behavior: "auto"});
+        }
+      });
     }
 
-    const inspector = node("section", "", detail);
+    const inspector = node("section", "", execution);
     inspector.className = "auto-run-inspector auto-run-unified";
     const heading = node("header", "", inspector);
     heading.className = "auto-run-inspector-header";
@@ -728,14 +1093,14 @@
     const title = node("div", "", heading);
     title.className = "auto-run-inspector-title";
     node("strong", selectedItem.title, title);
-    node("code", selectedItem.work_item_id, title).className = "auto-run-inspector-id";
-    const overview = node("div", "", heading);
-    overview.className = "auto-run-wi-overview";
+    pill(node("code", selectedItem.work_item_id, title), "id").classList.add("auto-run-inspector-id", "auto-run-wi-pill");
     const stateLabel = selectedItem === current && session.status === "paused" ? "일시정지"
       : session.status === "cancelled" && selectedItem.status !== "completed" ? "종료"
         : labels[selectedItem.status] || selectedItem.status;
-    node("span", stateLabel, overview).className = "auto-run-state-pill";
-    node("span", selectedItem.model, overview).className = "auto-run-inspector-model";
+    pill(node("span", selectedItem.model, title), "model").classList.add("auto-run-inspector-model", "auto-run-wi-pill");
+    const wiState = selectedItem === current && session.status === "paused" ? "paused"
+      : session.status === "cancelled" && selectedItem.status !== "completed" ? "cancelled" : selectedItem.status;
+    pill(node("span", stateLabel, title), "status", wiState).classList.add("auto-run-wi-status", "auto-run-wi-pill");
     node("p", selectedItem.goal, heading).className = "auto-run-wi-goal";
     const tabs = node("div", "", inspector);
     tabs.className = "auto-run-inspector-tabs";
@@ -752,18 +1117,45 @@
     const content = node("div", "", inspector);
     content.className = "auto-run-inspector-content";
     if (inspectorTab === "정보" || inspectorTab === "실행 기록") {
-      const workspace = node("div", "", content);
-      workspace.className = "auto-run-turn-workspace";
-      const navigation = node("nav", "", workspace);
-      navigation.className = "auto-run-turn-list";
-      navigation.setAttribute("aria-label", "턴 선택");
-      const main = node("div", "", workspace);
-      main.className = "auto-run-turn-main";
-      node("div", "", main).className = "auto-run-turn-heading";
-      const events = node("ol", "", main);
-      events.className = "auto-run-live-events auto-run-messages";
-      events.dataset.wiId = selectedItem.work_item_id;
-      loadSelectedActivity(session.id, selectedItem.work_item_id, events);
+      if (previousWorkspace && previousEvents.dataset.wiId === selectedItem.work_item_id && previousEvents.dataset.sessionId === session.id) {
+        content.append(previousWorkspace);
+        previousEvents.scrollTop = previousEventsTop;
+        loadSelectedActivity(session.id, selectedItem.work_item_id, previousEvents);
+      } else {
+        const workspace = node("div", "", content);
+        workspace.className = "auto-run-turn-workspace";
+        const navigation = node("nav", "", workspace);
+        navigation.className = "auto-run-turn-list";
+        navigation.setAttribute("aria-label", "대화 선택");
+        const main = node("div", "", workspace);
+        main.className = "auto-run-turn-main";
+        node("div", "", main).className = "auto-run-turn-heading";
+        const viewport = node("div", "", main);
+        viewport.className = "auto-run-message-viewport";
+        const events = node("ol", "", viewport);
+        events.className = "auto-run-live-events auto-run-messages";
+        events.dataset.wiId = selectedItem.work_item_id;
+        events.dataset.sessionId = session.id;
+        events.tabIndex = 0;
+        events.setAttribute("aria-label", "실행 기록 메시지");
+        const jump = node("button", "", viewport);
+        jump.type = "button";
+        jump.className = "auto-run-new-messages";
+        jump.hidden = true;
+        jump.addEventListener("click", () => {
+          events.scrollTop = events.scrollHeight;
+          const state = activityViewStates.get(events.dataset.viewKey);
+          if (state) state.unread.clear();
+          rememberActivityPosition(events);
+          updateActivityJump(events);
+          events.focus({preventScroll: true});
+        });
+        events.addEventListener("scroll", () => {
+          rememberActivityPosition(events);
+          updateActivityJump(events);
+        }, {passive: true});
+        loadSelectedActivity(session.id, selectedItem.work_item_id, events);
+      }
     } else if (inspectorTab === "Run 이력") {
       const history = node("ol", "", content);
       history.className = "auto-run-history";
@@ -777,10 +1169,11 @@
         card.className = "auto-run-history-card";
         const header = node("div", "", card);
         header.className = "auto-run-history-header";
-        node("strong", run.id, header).className = "auto-run-history-id";
+        pill(node("strong", run.id, header), "id").classList.add("auto-run-history-id");
         const status = node("span", runLabels[run.status] || labels[run.status] || run.status, header);
         status.className = "auto-run-history-pill auto-run-history-status";
-        node("span", run.kind === "final_check" ? "최종 검토" : "일반 작업", header).className = "auto-run-history-pill";
+        pill(status, "status", run.status);
+        pill(node("span", run.kind === "final_check" ? "최종 검토" : "일반 작업", header), "kind", run.kind).classList.add("auto-run-history-pill");
         const open = node("button", "", header);
         open.type = "button";
         open.className = "auto-run-history-open";
@@ -818,10 +1211,12 @@
         const status = node("span", criterionLabels[criterion.status] || criterion.status, header);
         status.className = "auto-run-criterion-status";
         status.dataset.status = criterion.status;
+        pill(status, "status", criterion.status);
         node("p", criterion.description, card).className = "auto-run-criterion-description";
       }
       if (!criteria.children.length) node("p", "등록된 완료 조건이 없습니다.", content);
     }
+    for (const [parent, top, left] of scrollParents) { parent.scrollTop = top; parent.scrollLeft = left; }
   }
 
   function detailElapsed(session) {
@@ -865,46 +1260,64 @@
         navigation.dataset.snapshot = signature;
         navigation.replaceChildren();
         heading.replaceChildren();
-        const statusNames = {pending: "대기", claimed: "진행 중", closed: "완료", cancelled: "중단", running: "진행 중", succeeded: "성공", failed: "실패", interrupted: "중단"};
+        const statusNames = {pending: "대기", claimed: "실행 중", closed: "완료", cancelled: "중단", running: "실행 중", succeeded: "성공", failed: "실패", interrupted: "중단"};
         const selectTurn = value => {
+          rememberActivityPosition(list);
           if (value) selectedTurns.set(key, value);
           else selectedTurns.delete(key);
-          list.replaceChildren();
           list.dataset.snapshot = "";
           loadSelectedActivity(id, wi, list);
         };
-        node("strong", "턴 목록", navigation);
+        node("strong", "대화 목록", navigation);
         const dropdown = node("select", "", navigation);
         dropdown.className = "auto-run-turn-dropdown";
-        dropdown.setAttribute("aria-label", "턴 선택");
+        dropdown.setAttribute("aria-label", "대화 선택");
         result.turns.forEach((turn, index) => {
           const phase = turn.kind === "final_check" ? "최종 검토" : "일반 작업";
           const state = statusNames[turn.run_status || turn.request_status] || turn.request_status;
-          const label = `턴 ${index + 1} · ${phase} · ${state}`;
+          const label = `대화 ${index + 1} · ${phase} · ${state}`;
           dropdown.add(new Option(label, turn.id, false, turn.id === result.selected_request_id));
           const button = node("button", "", navigation);
           button.type = "button";
           button.className = "auto-run-turn-choice";
           button.setAttribute("aria-pressed", String(turn.id === result.selected_request_id));
-          node("strong", `턴 ${index + 1} · ${phase}`, button);
-          node("span", state, button);
-          node("time", formatCreated(turn.created_at), button);
+          const row = node("div", "", button);
+          row.className = "auto-run-conversation-row";
+          node("code", `#${index + 1}`, row).className = "auto-run-conversation-wi";
+          const outcome = node("small", state, row);
+          outcome.className = "auto-run-conversation-result";
+          outcome.dataset.status = turn.run_status || turn.request_status;
+          pill(outcome, "status", turn.run_status || turn.request_status, true);
+          const meta = node("div", "", button);
+          meta.className = "auto-run-conversation-meta";
+          pill(node("span", phase, meta), "kind", turn.kind, true).classList.add("auto-run-conversation-kind");
+          node("time", formatCreated(turn.created_at), meta);
           button.addEventListener("click", () => selectTurn(turn.id));
           if (turn.id === result.selected_request_id) {
-            node("strong", label, heading);
-            if (turn.run_id) node("code", turn.run_id, heading);
+            const identity = node("div", "", heading);
+            identity.className = "auto-run-conversation-heading-identity";
+            node("strong", `대화 ${index + 1}`, identity);
+            pill(node("span", phase, identity), "kind", turn.kind).classList.add("auto-run-conversation-kind");
+            if (turn.run_id) pill(node("code", turn.run_id, identity), "id");
+            const actions = node("div", "", heading);
+            actions.className = "auto-run-conversation-heading-actions";
+            const status = node("small", state, actions);
+            status.className = "auto-run-conversation-result";
+            status.dataset.status = turn.run_status || turn.request_status;
+            pill(status, "status", turn.run_status || turn.request_status);
           }
         });
         dropdown.addEventListener("change", () => selectTurn(dropdown.value));
-        if (requested) {
-          const live = node("button", "현재 실행으로", heading);
+        if (requested && heading.querySelector(".auto-run-conversation-heading-actions")) {
+          const live = node("button", "진행 중인 대화로 이동 →", heading.querySelector(".auto-run-conversation-heading-actions"));
           live.type = "button";
-          live.className = "secondary-button";
+          live.className = "primary-button auto-run-conversation-live";
           live.addEventListener("click", () => selectTurn(null));
         }
       }
-      renderActivity(list, result.activity);
-      const main = list.parentElement;
+      renderActivity(list, result.activity, `${key}/${result.selected_request_id || "none"}`);
+      const main = list.closest(".auto-run-turn-main");
+      main.querySelector(".auto-run-activity-error")?.remove();
       main.querySelector(".auto-run-turn-notice")?.remove();
       const turn = result.turns.find(turn => turn.id === result.selected_request_id);
       if (turn && ["closed", "cancelled"].includes(turn.request_status)) {
@@ -912,18 +1325,23 @@
         notice.className = "auto-run-turn-notice";
         notice.setAttribute("role", "status");
         const state = {succeeded: "성공", failed: "실패", interrupted: "중단", cancelled: "취소"};
-        node("strong", `턴 종료 · ${state[turn.run_status] || (turn.request_status === "cancelled" ? "중단" : "완료")}`, notice);
+        node("strong", `대화 종료 · ${state[turn.run_status] || (turn.request_status === "cancelled" ? "중단" : "완료")}`, notice);
         if (result.usage) {
           const format = value => Number.isInteger(value) ? value.toLocaleString("ko-KR") : "미제공";
           node("p", `대화 누적 사용량 · 입력 ${format(result.usage.input_tokens)} · 캐시 입력 ${format(result.usage.cached_input_tokens)} · 출력 ${format(result.usage.output_tokens)} 토큰`, notice);
-          notice.title = "현재 턴 종료 시점의 Codex 대화 누적 사용량이며, 이전 턴 사용량을 포함합니다. 캐시 입력은 입력 토큰에 포함됩니다.";
+          notice.title = "현재 대화 종료 시점의 Codex 대화 누적 사용량이며, 이전 대화 사용량을 포함합니다. 캐시 입력은 입력 토큰에 포함됩니다.";
         } else node("p", "토큰 사용량이 제공되지 않았습니다.", notice);
       }
     } catch (error) {
       if (list.isConnected && version === activityFetch) {
-        list.replaceChildren();
-        node("li", error.message, list);
-        list.dataset.snapshot = "";
+        const main = list.closest(".auto-run-turn-main");
+        let message = main.querySelector(".auto-run-activity-error");
+        if (!message) {
+          message = node("p", "", main);
+          message.className = "auto-run-activity-error";
+          message.setAttribute("role", "alert");
+        }
+        message.textContent = error.message;
       }
     } finally {
       activityLoads.delete(list);
@@ -979,31 +1397,158 @@
     return `${description} ${suffix[event.status] || "결과를 확인하고 있습니다"}`;
   }
 
-  function renderActivity(list, activity) {
+  function rememberActivityPosition(list) {
+    const state = list && activityViewStates.get(list.dataset.viewKey);
+    if (!state) return;
+    state.scrollTop = list.scrollTop;
+    const top = list.getBoundingClientRect().top;
+    const anchor = [...list.querySelectorAll("[data-item-key]")].find(row => row.getBoundingClientRect().bottom > top + 1);
+    state.anchorKey = anchor?.dataset.itemKey;
+    state.anchorOffset = anchor ? anchor.getBoundingClientRect().top - top : 0;
+  }
+
+  function updateActivityJump(list) {
+    const state = activityViewStates.get(list.dataset.viewKey);
+    const jump = list.parentElement.querySelector(".auto-run-new-messages");
+    if (!state || !jump) return;
+    const atBottom = list.scrollHeight - list.clientHeight - list.scrollTop <= 4;
+    if (atBottom) state.unread.clear();
+    jump.hidden = atBottom;
+    const label = state.unread.size ? `새 메시지 ${state.unread.size}개` : "맨 아래로";
+    if (jump.dataset.label !== label) {
+      jump.dataset.label = label;
+      jump.replaceChildren();
+      node("span", label, jump);
+      node("span", "↓", jump).setAttribute("aria-hidden", "true");
+      jump.setAttribute("aria-label", state.unread.size ? `${label}. 맨 아래로 이동` : "맨 아래로 이동");
+    }
+  }
+
+  function renderActivity(list, activity, viewKey) {
     if (!list) return;
+    const sameView = list.dataset.viewKey === viewKey;
+    rememberActivityPosition(list);
+    if (!sameView) {
+      list.replaceChildren();
+      list.dataset.snapshot = "";
+      list.dataset.viewKey = viewKey;
+    }
+    let state = activityViewStates.get(viewKey);
+    if (!state) {
+      state = {scrollTop: 0, anchorKey: null, anchorOffset: 0, known: new Set(), unread: new Set(), initialized: false};
+      activityViewStates.set(viewKey, state);
+    }
     const snapshot = JSON.stringify(activity);
-    if (list.dataset.snapshot === snapshot) return;
+    if (list.dataset.snapshot === snapshot) { updateActivityJump(list); return; }
     list.dataset.snapshot = snapshot;
-    list.replaceChildren();
+    const existing = new Map([...list.querySelectorAll("[data-item-key]")].map(row => [row.dataset.itemKey, row]));
+    const existingGroups = new Map([...list.children].map(group => [group.dataset.groupKey, group]));
+    const groups = [];
+    const placements = new Map();
+    let currentGroup = null;
+    function createMessageGroup(key, preparation) {
+      let group = existingGroups.get(key);
+      if (!group) {
+        group = document.createElement("li");
+        group.className = "auto-run-chat-group";
+        group.dataset.groupKey = key;
+        const avatar = node("div", "", group);
+        avatar.className = "auto-run-chat-avatar";
+        const logo = node("img", "", avatar);
+        logo.src = "/static/openai-blossom.svg";
+        logo.alt = "Codex";
+        const body = node("div", "", group);
+        body.className = "auto-run-chat-body";
+        const name = node("div", "", body);
+        name.className = "auto-run-chat-author";
+        node("strong", "Codex", name);
+        node("span", preparation ? "실행 준비" : "에이전트", name);
+        node("div", "", body).className = "auto-run-chat-bubble";
+      }
+      groups.push(group);
+      placements.set(group.querySelector(".auto-run-chat-bubble"), []);
+      return group;
+    }
+    const itemKeys = new Set();
     const activityLabels = {bash: "명령 실행", file_edit: "파일 변경", mcp: "MCP 도구 호출", lifecycle: "실행 상태 갱신", other: "도구 실행"};
-    const statusLabels = {running: "진행 중", completed: "완료", succeeded: "성공", failed: "실패", warning: "경고", interrupted: "중단", unknown: "결과 미확인"};
+    const statusLabels = {running: "실행 중", completed: "완료", succeeded: "성공", failed: "실패", warning: "경고", interrupted: "중단", unknown: "결과 미확인"};
     for (const event of activity) {
-      const row = node("li", "", list);
+      const itemKey = event.raw?.id || JSON.stringify(event);
+      itemKeys.add(itemKey);
+      if (state.initialized && !state.known.has(itemKey)) state.unread.add(itemKey);
+      if (event.type === "agent_message" || !currentGroup) currentGroup = createMessageGroup(event.type === "agent_message" ? itemKey : "preparation", event.type !== "agent_message");
+      const row = existing.get(itemKey) || document.createElement("div");
+      row.dataset.itemKey = itemKey;
+      placements.get(currentGroup.querySelector(".auto-run-chat-bubble")).push(row);
+      const signature = JSON.stringify(event);
+      if (row.dataset.snapshot === signature) continue;
+      const previousLogs = row.querySelector("details");
+      const logsWereOpen = previousLogs?.open;
+      const logScrollTop = previousLogs?.querySelector("pre")?.scrollTop || 0;
+      const logsWereFocused = previousLogs?.contains(document.activeElement);
+      row.replaceChildren();
+      row.dataset.snapshot = signature;
       row.className = `is-${event.status} type-${event.type || "tool"}`;
       const card = node("article", "", row);
       card.className = "auto-run-message-card";
       const header = node("div", "", card);
       header.className = "auto-run-message-header";
-      node("strong", event.type === "agent_message" ? "에이전트" : event.type === "error" ? (event.status === "warning" ? "경고" : "오류") : mcpActivityMessage(event) || event.tool || activityLabels[event.label] || event.label, header);
-      node("small", event.type === "error" && event.status === "failed" ? "오류" : statusLabels[event.status] || event.status, header);
-      if (event.text || event.command) node("p", event.text || event.command, card).className = "auto-run-message-text";
+      const typeLabel = event.type === "agent_message" ? "에이전트 알림"
+        : event.type === "mcp_tool_call" ? "MCP 도구"
+          : event.type === "command_execution" ? "bash"
+            : event.type === "error" ? "오류" : "일반 도구";
+      const description = node("div", "", header);
+      description.className = "auto-run-message-description";
+      node("span", `[${typeLabel}]`, description).className = "auto-run-message-type";
+      if (event.type !== "agent_message") {
+        const text = event.type === "command_execution" ? event.command || event.text || "명령 실행"
+          : event.type === "error" ? event.text || (event.status === "warning" ? "경고가 발생했습니다" : "오류가 발생했습니다")
+            : mcpActivityMessage(event) || event.tool || activityLabels[event.label] || event.label || "도구 실행";
+        description.append(document.createTextNode(` ${text}`));
+      }
+      pill(node("small", event.type === "error" && event.status === "failed" ? "실패" : statusLabels[event.status] || event.status, header), "status", event.status, true);
+      if (event.type === "agent_message") {
+        const message = node("p", "", card);
+        message.className = "auto-run-message-text";
+        node("span", `[${typeLabel}]`, message).className = "auto-run-message-type";
+        message.append(document.createTextNode(` ${event.text || ""}`));
+      } else if (event.type !== "error" && event.type !== "command_execution" && event.text) {
+        node("p", event.text, card).className = "auto-run-message-text";
+      } else if (event.type === "command_execution" && event.command && event.text && event.text !== event.command) {
+        node("p", event.text, card).className = "auto-run-message-text";
+      }
       if (event.raw && event.status !== "running") {
         const logs = node("details", "", card);
         node("summary", "원본 로그", logs);
-        node("pre", JSON.stringify(event.raw, null, 2), logs);
+        const output = node("pre", JSON.stringify(event.raw, null, 2), logs);
+        logs.open = Boolean(logsWereOpen);
+        output.scrollTop = logScrollTop;
+        if (logsWereFocused) logs.querySelector("summary").focus({preventScroll: true});
       }
     }
+    // Reconcile existing nodes rather than rebuilding them: open logs and
+    // the user's scroll anchor survive polling and item completion updates.
+    function reconcile(parent, children) {
+      const wanted = new Set(children);
+      for (const child of [...parent.children]) if (!wanted.has(child)) child.remove();
+      let cursor = parent.firstElementChild;
+      for (const child of children) {
+        if (child !== cursor) parent.insertBefore(child, cursor);
+        cursor = child.nextElementSibling;
+      }
+    }
+    for (const [bubble, children] of placements) reconcile(bubble, children);
+    reconcile(list, groups);
     if (!activity.length) node("li", "아직 표시할 실행 활동이 없습니다.", list);
+    state.known = itemKeys;
+    state.initialized = true;
+    // Disable native scroll anchoring in CSS and restore our visible message
+    // anchor, including when a preceding item changes height on completion.
+    list.scrollTop = state.scrollTop;
+    const anchor = [...list.querySelectorAll("[data-item-key]")].find(row => row.dataset.itemKey === state.anchorKey);
+    if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - list.getBoundingClientRect().top - state.anchorOffset;
+    rememberActivityPosition(list);
+    updateActivityJump(list);
   }
 
   async function controlSession(id, path) {
@@ -1035,12 +1580,19 @@
         if (page === "overview") {
           overviewError.textContent = "";
           sessions = data.sessions;
+          observeCompletions(sessions);
           renderCards();
         } else if (page === "create") {
           renderSelection(data);
         } else {
           detailError.textContent = "";
+          observeCompletions([data]);
           renderDetail(data);
+        }
+        if (completionSession && requestedPage !== "overview" && completionSession.id !== requestedId) {
+          const popupId = completionSession.id;
+          const updated = await api(`/api/auto-run/sessions/${encodeURIComponent(popupId)}`);
+          if (active && completionSession?.id === popupId) observeCompletions([updated]);
         }
       }
     } catch (error) {
@@ -1086,6 +1638,7 @@
 
   window.autoRunPage = {
     load() {
+      closeWIPreview();
       const segment = location.hash.split("/")[1] || null;
       const nextPage = segment === "new" ? "create" : segment ? "detail" : "overview";
       const nextId = nextPage === "detail" ? segment : null;
@@ -1097,7 +1650,8 @@
       createPage.classList.toggle("hidden", page !== "create");
       detailPage.classList.toggle("hidden", page !== "detail");
       createLink.classList.toggle("hidden", page !== "overview");
-      document.querySelector("#page-title").textContent = page === "create" ? "오토런 세션 생성" : page === "detail" ? "오토런 세션 상세" : "오토런";
+      document.querySelector("#page-title").textContent = page === "create" ? "오토런 세션 생성" : page === "detail" ? "오토런 세션 상세" : "Auto-run";
+      document.querySelector("#visible-count").classList.toggle("hidden", page !== "overview");
       active = true;
       if (enteringCreate) { selectionSnapshot = null; loadModels(); renderOrder(); }
       if (page === "create") document.querySelector("#dock-summary").textContent = "오토런 세션 생성";
@@ -1107,7 +1661,9 @@
       refresh();
     },
     leave() {
+      closeWIPreview();
       active = false;
+      if (completionDialog.open) completionDialog.close();
       createLink.classList.add("hidden");
       clearInterval(poll);
     },

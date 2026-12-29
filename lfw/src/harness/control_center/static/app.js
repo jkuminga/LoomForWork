@@ -1540,7 +1540,7 @@ async function switchView(view, selectedWorkItemId = null, selectedRunId = null)
   document.querySelector("#nav-features").toggleAttribute("aria-current", isFeatures);
   document.querySelector("#nav-work-items").toggleAttribute("aria-current", !isAutoRun && !isOverview && !isFeatures && !isRuns && !isMemory && !isTimeline);
   document.querySelector("#nav-runs").toggleAttribute("aria-current", isRuns);
-  const title = isAutoRun ? "오토런" : isTimeline ? "Activity Timeline" : isMemory ? "MemoryGraph" : isOverview ? "Overview" : isFeatures ? "Features" : isRuns ? "Runs" : "Work Items";
+  const title = isAutoRun ? "Auto-run" : isTimeline ? "Activity Timeline" : isMemory ? "MemoryGraph" : isOverview ? "Overview" : isFeatures ? "Features" : isRuns ? "Runs" : "Work Items";
   document.querySelector("#page-title").textContent = title;
   document.querySelector("#page-crumb").textContent = title;
   elements.visibleCount.classList.toggle("hidden", isAutoRun || isTimeline || isOverview);

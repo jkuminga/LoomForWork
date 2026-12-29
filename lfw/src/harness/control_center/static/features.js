@@ -44,7 +44,7 @@
       selectedStatuses.has(feature.status) && (!query || `${feature.title} ${feature.id}`.toLowerCase().includes(query))
     );
     document.querySelector("#feature-visible-count").textContent = `${visible.length}개 표시`;
-    document.querySelector("#visible-count").textContent = `${state.features.length} total`;
+    document.querySelector("#visible-count").textContent = `${state.features.length} features`;
     document.querySelector("#dock-summary").textContent = `Feature ${state.features.length}개, 표시 ${visible.length}개`;
     gallery.innerHTML = visible.length ? visible.map((feature) => {
       const { done, eligible, total } = counts(feature);

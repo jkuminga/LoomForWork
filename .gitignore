@@ -18,6 +18,9 @@
 .harness/review-plans/
 .harness/backups/
 
+# Root package dependencies.
+/node_modules/
+
 # Python test caches.
 __pycache__/
 *.py[cod]

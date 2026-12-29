@@ -26,6 +26,31 @@
       "screenId": "d50aed2c06ca4ce5ad8f022bb25ecece",
       "title": "오토런 실행 기록 — 메신저",
       "deviceType": "DESKTOP"
+    },
+    {
+      "screenId": "4abbc5ccac0a432aacbc00c9ebaf50fa",
+      "title": "오토런 완료 팝업 — PR 게시 성공",
+      "deviceType": "DESKTOP"
+    },
+    {
+      "screenId": "956169e426934a76959c4b6238cb9d5a",
+      "title": "오토런 완료 팝업 — PR 게시 중",
+      "deviceType": "DESKTOP"
+    },
+    {
+      "screenId": "cf89176517624346a0051300ad820076",
+      "title": "오토런 완료 팝업 — 변경 없음",
+      "deviceType": "DESKTOP"
+    },
+    {
+      "screenId": "c1a68c57cfdf4f2680bbbf2fa6c4be2b",
+      "title": "오토런 완료 팝업 — PR 게시 실패",
+      "deviceType": "DESKTOP"
+    },
+    {
+      "screenId": "6694970fb776489ba492515ea4364a1c",
+      "title": "오토런 상세 — 통합 상태 헤더",
+      "deviceType": "DESKTOP"
     }
   ],
   "designSystem": {

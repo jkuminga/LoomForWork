@@ -9,7 +9,6 @@
   --feature-panel-scrim: rgba(13,28,20,.26);
   --feature-panel-shadow: rgba(18,61,45,.16);
 }
-body[data-current-view="features"] .page-heading .eyebrow { display: none; }
 .page-heading-actions { display: flex; align-items: center; gap: 8px; }
 .page-heading-actions #refresh-features { display: none; }
 body[data-current-view="features"] .page-heading-actions #refresh-features { display: inline-flex; }

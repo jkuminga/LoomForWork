@@ -12,13 +12,13 @@
       href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css"
     />
     <link rel="stylesheet" href="/static/styles.css?v=feature-picker-scroll-1" />
-    <link rel="stylesheet" href="/static/features.css?v=feature-linked-draft-1" />
-    <script src="/static/app.js?v=feature-linked-draft-1" defer></script>
-    <script src="/static/auto-run.js?v=turn-cursor-1" defer></script>
-    <link rel="stylesheet" href="/static/auto-run.css?v=turn-cursor-1" />
+    <link rel="stylesheet" href="/static/features.css?v=overview-labels-1" />
+    <script src="/static/app.js?v=overview-labels-1" defer></script>
+    <script src="/static/auto-run.js?v=feature-unassigned-label-1" defer></script>
+    <link rel="stylesheet" href="/static/auto-run.css?v=create-controls-unified-1" />
     <script src="/static/selection-picker.js?v=2" defer></script>
     <link rel="stylesheet" href="/static/selection-picker.css?v=3" />
-    <script src="/static/features.js?v=feature-linked-draft-1" defer></script>
+    <script src="/static/features.js?v=overview-labels-1" defer></script>
     <script src="/static/memory-graph.js?v=1" defer></script>
     <link rel="stylesheet" href="/static/memory-graph.css?v=1" />
   </head>
@@ -35,9 +35,9 @@
 
         <nav class="nav-list">
           <a class="active" id="nav-overview" href="#overview" aria-label="Overview" title="Overview" aria-current="page"><span>◫</span>Overview</a>
+          <a id="nav-auto-run" href="#auto-run" aria-label="Auto-run" title="Auto-run"><span>▶</span>Auto-run</a>
           <a id="nav-features" href="#features" aria-label="Features" title="Features"><span>◇</span>Features</a>
           <a id="nav-work-items" href="#work-items" aria-label="Work Items" title="Work Items"><span>≡</span>Work Items</a>
-          <a id="nav-auto-run" href="#auto-run" aria-label="오토런" title="오토런"><span>▶</span>오토런</a>
           <a id="nav-runs" href="#runs" aria-label="Runs" title="Runs"><span>▷</span>Runs</a>
           <a id="nav-memory-graph" href="#memory-graph" aria-label="MemoryGraph" title="MemoryGraph"><span>⌘</span>MemoryGraph</a>
           <a id="nav-activity-timeline" href="#activity-timeline" aria-label="Activity Timeline" title="Activity Timeline"><span>◷</span>Activity Timeline</a>
@@ -115,7 +115,9 @@
                     <span>기본 모델</span>
                     <div id="auto-run-default-model"></div>
                   </div>
-                  <label>기본 추론 수준 <select id="auto-run-default-effort" aria-label="기본 추론 수준"><option value="">모델 기본값</option></select></label>
+                  <label class="auto-run-effort-field">기본 추론 수준
+                    <span class="auto-run-effort-frame"><select id="auto-run-default-effort" class="auto-run-effort-select" aria-label="기본 추론 수준"><option value="">모델 기본값</option></select></span>
+                  </label>
                   <button type="button" id="auto-run-reload-models" class="secondary-button" aria-label="모델 목록 새로고침" title="모델 목록 새로고침">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M20 4v6h-6m6 0a8 8 0 1 0 .1 4"/>
@@ -145,9 +147,7 @@
           </section>
           <section id="auto-run-session-page" class="auto-run-subpage hidden" aria-label="오토런 세션 상세">
             <a class="auto-run-back" href="#auto-run">← 오토런 목록</a>
-            <div class="auto-run-panel">
-              <div id="auto-run-detail"></div>
-            </div>
+            <div id="auto-run-detail"></div>
             <p id="auto-run-detail-error" class="auto-run-overview-error" role="alert"></p>
           </section>
         </main>
