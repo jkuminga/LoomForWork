@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import subprocess
 from contextlib import closing
 import sys
 import time
@@ -153,6 +154,27 @@ def _selection_http(base_url: str, method: str, path: str, payload: Mapping[str,
         raise HookInputError("웹 콘솔 선택 요청에 실패했습니다. 웹 콘솔을 확인한 뒤 같은 w/ 요청을 다시 보내세요.") from error
 
 
+def notify_selection_required() -> None:
+    """Best-effort macOS alert: one fixed system sound, no click navigation."""
+
+    if sys.platform != "darwin":
+        return
+    try:
+        subprocess.run(
+            ["/usr/bin/osascript", "-e",
+             'display notification "웹 콘솔에서 작업 항목을 선택해주세요." '
+             'with title "Harness · 작업 선택 필요" sound name "Glass"'],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        # Notification permissions or OS failures must not interrupt selection.
+        pass
+
+
 def wait_for_web_selection(request_path: Path, *, database_path: str | Path) -> dict[str, Any] | None:
     """Register one snapshot and poll for its selected or cancelled result."""
 
@@ -170,6 +192,8 @@ def wait_for_web_selection(request_path: Path, *, database_path: str | Path) -> 
     expires_at = work_item_picker.parse_timestamp(selection["expires_at"], "expires_at")
     deadline = time.monotonic() + max(0, (expires_at - work_item_picker.utc_now()).total_seconds())
     try:
+        if time.monotonic() < deadline:
+            notify_selection_required()
         while time.monotonic() < deadline:
             response = _selection_http(base_url, "GET", path + "/result")
             if response.get("result") is not None:
