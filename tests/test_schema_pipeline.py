@@ -20,7 +20,7 @@ class SchemaPipelineTests(unittest.TestCase):
             self.assertEqual(schema_history.fingerprint(database), {
                 "user_version": 2, "sha256": "2b22da5d5fe932661dc3e69a6bac88253accfd04fce503a996d3d784a534a05b"})
 
-    def test_fresh_and_v1_upgrade_match_official_v2_and_preserve_data(self):
+    def test_fresh_and_v1_upgrade_match_latest_and_preserve_data(self):
         with sqlite3.connect(":memory:") as fresh, sqlite3.connect(":memory:") as old:
             schema_history.initialize(fresh)
             old.executescript(schema_history.BASELINE.read_text())
@@ -106,14 +106,16 @@ class SchemaPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             history = Path(directory) / "schema"
             shutil.copytree(schema_history.DIRECTORY, history)
-            next_sql = "BEGIN; ALTER TABLE features ADD COLUMN future_value TEXT DEFAULT 'kept'; PRAGMA user_version=3; COMMIT;"
-            (history / "migrations/002-to-003.sql").write_text(next_sql)
+            next_version = schema_history.LATEST_VERSION + 1
+            next_file = f"migrations/{next_version-1:03d}-to-{next_version:03d}.sql"
+            next_sql = f"BEGIN; ALTER TABLE features ADD COLUMN future_value TEXT DEFAULT 'kept'; PRAGMA user_version={next_version}; COMMIT;"
+            (history / next_file).write_text(next_sql)
             with sqlite3.connect(":memory:") as scratch:
                 schema_history.initialize(scratch)
                 scratch.executescript(next_sql)
                 digest = schema_history.fingerprint(scratch)["sha256"]
             manifest = json.loads(json.dumps(schema_history.MANIFEST))
-            manifest["migrations"].append({"from": 2, "to": 3, "file": "migrations/002-to-003.sql", "sha256": digest})
+            manifest["migrations"].append({"from": next_version - 1, "to": next_version, "file": next_file, "sha256": digest})
             with patch.object(schema_history, "MANIFEST", manifest), patch.object(schema_history, "DIRECTORY", history), \
                     patch.object(schema_history, "BASELINE", history / "baseline-v1.sql"), \
                     sqlite3.connect(":memory:") as fresh, sqlite3.connect(":memory:") as old:
@@ -123,7 +125,7 @@ class SchemaPipelineTests(unittest.TestCase):
                 schema_history.initialize(fresh)
                 schema_history.initialize(old)
                 self.assertEqual(schema_history.fingerprint(old), schema_history.fingerprint(fresh))
-                self.assertEqual(old.execute("PRAGMA user_version").fetchone()[0], 3)
+                self.assertEqual(old.execute("PRAGMA user_version").fetchone()[0], next_version)
                 self.assertEqual(old.execute("SELECT title,future_value FROM features").fetchone(), ("title", "kept"))
 
 

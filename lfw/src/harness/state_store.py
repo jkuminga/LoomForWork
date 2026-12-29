@@ -225,6 +225,10 @@ def initialize_database(
             return check_database_health(database_path)
         # Compatibility with pre-release, unversioned development DBs only.
         # Official installs and upgrades use the SQL history above/installer.
+        # Explicit repair can also revisit a current DB with legacy tables.
+        # Remember its version before the baseline resets user_version; additive
+        # migrations already applied to unrelated tables must not run twice.
+        previous_version = database.execute("PRAGMA user_version").fetchone()[0]
         _migrate_run_tool_events(database)
         _migrate_artifacts(database)
         # One source EVT can produce at most one Artifact, regardless of kind.
@@ -243,6 +247,8 @@ def initialize_database(
         _migrate_work_item_memos(database)
         _migrate_work_item_status_transition(database)
         for migration in schema_history.MANIFEST["migrations"]:
+            if migration["to"] <= previous_version:
+                continue
             database.executescript((schema_history.DIRECTORY / migration["file"]).read_text())
         database.execute(f"PRAGMA user_version = {STATE_SCHEMA_VERSION}")
         database.commit()

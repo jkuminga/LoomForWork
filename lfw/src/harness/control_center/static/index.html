@@ -14,8 +14,8 @@
     <link rel="stylesheet" href="/static/styles.css?v=feature-picker-scroll-1" />
     <link rel="stylesheet" href="/static/features.css?v=overview-labels-1" />
     <script src="/static/app.js?v=overview-labels-1" defer></script>
-    <script src="/static/auto-run.js?v=feature-unassigned-label-1" defer></script>
-    <link rel="stylesheet" href="/static/auto-run.css?v=create-controls-unified-1" />
+    <script src="/static/auto-run.js?v=usage-guard-1" defer></script>
+    <link rel="stylesheet" href="/static/auto-run.css?v=usage-guard-1" />
     <script src="/static/selection-picker.js?v=2" defer></script>
     <link rel="stylesheet" href="/static/selection-picker.css?v=3" />
     <script src="/static/features.js?v=overview-labels-1" defer></script>
@@ -125,6 +125,15 @@
                   </button>
                   <p id="auto-run-model-error" role="alert"></p>
                 </div>
+                <fieldset class="auto-run-usage-guard">
+                  <legend>사용량 보호 · Codex</legend>
+                  <label class="auto-run-usage-toggle"><input type="checkbox" id="auto-run-usage-enabled" checked> 잔여 제공량 기준으로 일시정지</label>
+                  <div class="auto-run-usage-thresholds">
+                    <label>5시간 잔여량 <span><input type="number" id="auto-run-five-hour-min" value="10" min="1" max="99" step="1" required aria-label="5시간 잔여량 일시정지 기준">% 이하</span></label>
+                    <label>주간 잔여량 <span><input type="number" id="auto-run-weekly-min" value="10" min="1" max="99" step="1" required aria-label="주간 잔여량 일시정지 기준">% 이하</span></label>
+                  </div>
+                  <p>매 실행 직전에 확인하며, 둘 중 하나라도 기준 이하이면 일시정지합니다. 실행 중인 작업은 중단하지 않습니다. 크레딧 사용을 완전히 차단하는 기능은 아닙니다.</p>
+                </fieldset>
                 <div class="auto-run-create-columns">
                   <section class="auto-run-picker" aria-label="Feature 및 WI 선택">
                     <h2>Feature 및 WI</h2>

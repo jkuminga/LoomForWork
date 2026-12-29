@@ -14,7 +14,7 @@ import sys
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from . import auto_run_publish, runtime_binding, shared_paths, state_store
+from . import auto_run_publish, codex_usage, runtime_binding, shared_paths, state_store
 
 REQUEST_ENV = "HARNESS_AUTO_RUN_REQUEST_ID"
 
@@ -605,6 +605,7 @@ def create_ordered_session(
 def queue_session(
     database_path: str | Path, items: Sequence[tuple[str, str]], project_root: Path, *, name: str | None = None,
     reasoning_efforts: dict[str, str | None] | None = None,
+    usage_guard_enabled: bool = False, five_hour_min_remaining: int = 10, weekly_min_remaining: int = 10,
 ) -> str:
     """Reserve the WI list and the session's future Git worktree before spawning."""
     session_id = str(uuid4())
@@ -612,11 +613,13 @@ def queue_session(
     return _save_session(
         database_path, items, session_id, worktree, f"auto-run/{session_id}",
         source_path=project_root, name=name, reasoning_efforts=reasoning_efforts,
+        usage_guard_enabled=usage_guard_enabled, five_hour_min_remaining=five_hour_min_remaining, weekly_min_remaining=weekly_min_remaining,
     )
 
 
 def _save_session(
     database_path, items, session_id, worktree, branch_name, worker=None, *, source_path=None, name=None, reasoning_efforts=None,
+    usage_guard_enabled=False, five_hour_min_remaining=10, weekly_min_remaining=10,
 ) -> str:
     """Claim every eligible WorkItem and store its order in one transaction."""
     if not items or any(not wi.strip() or not model.strip() for wi, model in items):
@@ -627,6 +630,8 @@ def _save_session(
         name = name.strip() or None
         if name is not None and len(name) > 100:
             raise state_store.ConflictError("Auto-run session name must be at most 100 characters")
+    if type(usage_guard_enabled) is not bool or any(type(value) is not int or not 1 <= value <= 99 for value in (five_hour_min_remaining, weekly_min_remaining)):
+        raise state_store.ConflictError("Usage guard requires a boolean switch and integer thresholds from 1 to 99")
     pid, started_at = worker or (None, None)
     session_status = "running" if worker else "queued"
     now = state_store._utc_now()
@@ -650,11 +655,11 @@ def _save_session(
         db.execute(
             """
             INSERT INTO auto_run_sessions
-              (id, status, worktree_path, branch_name, source_path, worker_pid, worker_process_started_at, created_at, updated_at, name)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              (id, status, worktree_path, branch_name, source_path, worker_pid, worker_process_started_at, created_at, updated_at, name, usage_guard_enabled, five_hour_min_remaining, weekly_min_remaining)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (session_id, session_status, str(Path(worktree).resolve()), branch_name, source_path and str(source_path),
-             pid, started_at, now, now, name),
+             pid, started_at, now, now, name, int(usage_guard_enabled), five_hour_min_remaining, weekly_min_remaining),
         )
         db.executemany(
             """
@@ -745,6 +750,22 @@ def _console_codex_args(database_path: Path, session_id: str) -> list[str]:
     ]
 
 
+def _check_usage_guard(database_path: Path, session_id: str, work_item_id: str, *, final_check: bool) -> None:
+    # Validate ownership, then release SQLite before the network-backed read.
+    with state_store._transaction(database_path) as db:
+        item = _owned_ready_item(db, session_id, work_item_id, allow_draft=not final_check)
+        session = state_store._require_row(db, "SELECT * FROM auto_run_sessions WHERE id = ?", (session_id,), "auto-run session")
+    if not session["usage_guard_enabled"]:
+        return
+    try:
+        snapshot = codex_usage.read_account_limits(item["worktree_path"])
+        reason = codex_usage.pause_reason(snapshot, session["five_hour_min_remaining"], session["weekly_min_remaining"])
+    except (OSError, RuntimeError, TimeoutError, ValueError) as error:
+        reason = f"사용량 보호: Codex 사용량을 조회하지 못해 다음 실행을 보류했습니다. {error}"
+    if reason:
+        raise _StopRequested(reason)
+
+
 def run_turn(
     database_path: str | Path,
     session_id: str,
@@ -755,6 +776,7 @@ def run_turn(
 ) -> dict[str, str]:
     """Register a turn, stream CLI events, and require a successfully finished Run."""
     is_final_check = request_id is not None
+    _check_usage_guard(Path(database_path), session_id, work_item_id, final_check=is_final_check)
     with state_store._transaction(database_path) as db:
         item = _owned_ready_item(db, session_id, work_item_id, allow_draft=not is_final_check)
         _check_branch(item)

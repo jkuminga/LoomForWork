@@ -30,6 +30,9 @@ class SessionRequest(BaseModel):
 
     items: list[SessionItemRequest] = Field(min_length=1)
     name: str | None = Field(default=None, max_length=100)
+    usage_guard_enabled: bool = Field(default=True, strict=True)
+    five_hour_min_remaining: int = Field(default=10, ge=1, le=99, strict=True)
+    weekly_min_remaining: int = Field(default=10, ge=1, le=99, strict=True)
 
 
 def _record_launch_failure(
@@ -84,6 +87,8 @@ def _launch_worker(database: Path, session_id: str, memory_database: Path) -> No
 def _pause_message(reason: str | None, last_request: sqlite3.Row | None) -> str | None:
     if not reason:
         return None
+    if reason.startswith("사용량 보호:"):
+        return reason
     if reason.startswith("Stopped after current Run"):
         return "중지 요청에 따라 현재 작업을 마감하고 일시정지했습니다."
     if reason.startswith("Cannot end:"):
@@ -251,7 +256,7 @@ def _live_activity(log: Path, request_id: str, usage_out: dict | None = None, *,
 def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
     session = state_store._require_row(
         db,
-        "SELECT id, name, status, branch_name, pause_reason, publish_status, pr_url, publish_error, created_at, updated_at, worker_pid, worker_process_started_at FROM auto_run_sessions WHERE id = ?",
+        "SELECT id, name, status, branch_name, pause_reason, publish_status, pr_url, publish_error, created_at, updated_at, worker_pid, worker_process_started_at, usage_guard_enabled, five_hour_min_remaining, weekly_min_remaining FROM auto_run_sessions WHERE id = ?",
         (session_id,), "auto-run session",
     )
     items = [
@@ -462,6 +467,8 @@ def create_router() -> APIRouter:
             database, [(item.work_item_id, item.model) for item in payload.items],
             request.app.state.project_root, name=payload.name,
             reasoning_efforts={item.work_item_id: item.reasoning_effort for item in payload.items},
+            usage_guard_enabled=payload.usage_guard_enabled, five_hour_min_remaining=payload.five_hour_min_remaining,
+            weekly_min_remaining=payload.weekly_min_remaining,
         )
         _launch_worker(database, session_id, request.app.state.memory_database_path)
         return detail(session_id, request)

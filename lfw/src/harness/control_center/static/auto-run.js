@@ -204,6 +204,13 @@
     return element;
   }
 
+  const usageEnabled = document.querySelector("#auto-run-usage-enabled");
+  const fiveHourMin = document.querySelector("#auto-run-five-hour-min");
+  const weeklyMin = document.querySelector("#auto-run-weekly-min");
+  usageEnabled.addEventListener("change", () => {
+    fiveHourMin.disabled = weeklyMin.disabled = !usageEnabled.checked;
+  });
+
   const defaultModel = document.querySelector("#auto-run-default-model");
   const defaultEffort = document.querySelector("#auto-run-default-effort");
   const search = document.querySelector("#auto-run-search");
@@ -985,6 +992,9 @@
       const output = node("strong", value, metric);
       if (name === "소요 시간") output.className = "auto-run-detail-clock";
     }
+    node("p", session.usage_guard_enabled
+      ? `사용량 보호 켜짐 · 5시간 잔여 ${session.five_hour_min_remaining}% / 주간 잔여 ${session.weekly_min_remaining}% 이하에서 일시정지`
+      : "사용량 보호 꺼짐", summary).className = "auto-run-usage-summary";
     const progress = node("progress", "", summary);
     progress.className = "auto-run-detail-progress";
     progress.max = Math.max(session.items.length, 1);
@@ -1622,7 +1632,7 @@
     errorMessage.textContent = "";
     try {
       const items = selected.map(entry => ({work_item_id: entry.work_item_id, model: entry.model || defaultModel.value, reasoning_effort: resolvedEffort(entry)}));
-      const session = await api("/api/auto-run/sessions", {method: "POST", body: JSON.stringify({items, name: sessionName.value.trim() || null})});
+      const session = await api("/api/auto-run/sessions", {method: "POST", body: JSON.stringify({items, name: sessionName.value.trim() || null, usage_guard_enabled: usageEnabled.checked, five_hour_min_remaining: Number(fiveHourMin.value) || 10, weekly_min_remaining: Number(weeklyMin.value) || 10})});
       selected.length = 0;
       sessionName.value = "";
       renderDetail(session);
