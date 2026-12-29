@@ -12,7 +12,7 @@ description: 사용자 요청을 기존 WorkItem에 연결하거나 새 WorkItem
 UPS 패킷의 `selection_status`가 `auto_run`이면 이 절에서 WI를 준비한 뒤 공통 6·7단계로 이동한다. 패킷이 없거나 UPS가 요청을 거절하면 Run을 시작하지 않는다.
 
 1. `auto_run_request`(워커가 배정하고 UPS가 현재 턴에 연결한 실행 요청)의 `kind`와 `work_item_id`를 읽는다. `get_work_context(work_item_id)`로 WI의 목표·사용자 메모·완료 조건·최근 Run·`next_action`(다음 행동)을 확인한다.
-   - `kind=work`이고 `is_draft=true`이면 먼저 목표와 사용자 메모, 필요한 프로젝트 자료를 읽는다. 범위에 맞는 AC, 다음 행동, 우선순위와 필요한 Feature를 정한다. `refine_draft_work_item(..., auto_run_request_id=auto_run_request.id)`를 호출하여 원자적으로 ready로 구체화한다. 성공하면 **같은 턴에서** `get_work_context(work_item_id)`를 다시 호출한다.
+   - `kind=work`이고 `is_draft=true`이면 먼저 목표와 사용자 메모, 필요한 프로젝트 자료를 읽는다. 범위에 맞는 AC, 다음 행동과 필요한 Feature를 정한다. `priority`(실행 우선순위)는 저장된 사용자 선택을 유지하도록 기본적으로 생략하고, 사용자가 변경을 요청한 경우에만 지정한다. `refine_draft_work_item(..., auto_run_request_id=auto_run_request.id)`를 호출하여 원자적으로 ready로 구체화한다. 성공하면 **같은 턴에서** `get_work_context(work_item_id)`를 다시 호출한다.
    - 중요한 사용자 결정이 필요하거나 구체화할 수 없는 경우, 첫 Run을 열기 전에 `pause_auto_run_before_work(work_item_id, auto_run_request_id, reason)`에 구체적인 질문이나 실패 사유를 저장하고 턴을 종료한다. 구체화 도구 호출이 실패해도 동일하게 처리한다. 워커가 프로세스 종료를 확인하고 세션을 paused로 마감한다.
    - 이미 ready로 구체화된 WI는 저장된 AC와 next_action을 사용한다.
 2. WI 준비가 끝나면 **6. 과거 도구 기록 복구**로 이동한다. 1~5단계의 수동 선택 절차는 건너뛴다.
@@ -64,7 +64,7 @@ UPS 패킷의 `selection_status`가 `auto_run`이면 이 절에서 WI를 준비�
 
 선택한 WorkItem의 `is_draft`가 `true`이면 먼저 `get_work_context(work_item_id)`를 호출한다. 제목·종류·목표·선택 메모(`description`)를 읽고, 이번 작업을 실제로 시작할 수 있도록 다음을 판단한다.
 
-- `priority`
+- `priority`(실행 우선순위): 저장된 값을 유지하도록 구체화 호출에서 기본적으로 생략한다. 사용자가 변경을 요청한 경우에만 지정한다.
 - `feature_id`: 명확히 속하는 Feature가 있을 때만 설정
 - `next_action`
 - 결과 중심 Acceptance Criteria 1개 이상

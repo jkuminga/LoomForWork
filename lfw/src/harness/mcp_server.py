@@ -286,11 +286,13 @@ def create_server(
         ],
         goal: str,
         description: str | None = None,
+        priority: Literal["urgent", "high", "normal", "low"] = "normal",
     ) -> dict[str, Any]:
         """Create a Draft WorkItem from the user's short task memo.
 
         A Draft remains backlog-only and has no Acceptance Criteria until Codex
         refines it after the user explicitly selects it with ``w/``.
+        priority is the execution urgency; omitted values default to normal.
         """
 
         return state_store.create_draft_work_item(
@@ -298,6 +300,7 @@ def create_server(
             kind=kind,
             goal=goal,
             description=description,
+            priority=priority,
             actor="web_console",
             database_path=database_path,
         )
@@ -305,9 +308,9 @@ def create_server(
     @server.tool(name="refine_draft_work_item")
     def refine_draft_work_item(
         work_item_id: str,
-        priority: Literal["urgent", "high", "normal", "low"],
         next_action: str,
         acceptance_criteria: list[str],
+        priority: Literal["urgent", "high", "normal", "low"] | None = None,
         feature_id: str | None = None,
         auto_run_request_id: str | None = None,
     ) -> dict[str, Any]:
@@ -316,6 +319,7 @@ def create_server(
         Use after selection through w/ or a claimed a/ request, after deciding
         the next action and outcome-focused Acceptance Criteria. For a/ pass the
         exact auto_run_request_id from UPS. On success the WorkItem becomes ready.
+        Omit priority to preserve the user's stored priority; override only when requested.
         """
 
         worker_request = os.environ.get("HARNESS_AUTO_RUN_REQUEST_ID") or None

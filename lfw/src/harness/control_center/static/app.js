@@ -2052,8 +2052,9 @@ function showFormError(error) {
   const details = error.payload?.error;
   const fields = details?.fields || {};
   for (const [name, message] of Object.entries(fields)) {
-    const input = elements.form.elements.namedItem(name);
-    input?.setAttribute("aria-invalid", "true");
+    for (const input of elements.form.querySelectorAll(`[name="${CSS.escape(name)}"]`)) {
+      input.setAttribute("aria-invalid", "true");
+    }
     const target = document.querySelector(`[data-error-for="${CSS.escape(name)}"]`);
     if (target) target.textContent = message;
   }
@@ -2070,6 +2071,7 @@ async function submitDraft(event) {
   const payload = {
     title: data.get("title"),
     kind: data.get("kind"),
+    priority: data.get("priority"),
     goal: data.get("goal"),
     description: data.get("description") || null,
     feature_id: data.get("feature_id") || null,

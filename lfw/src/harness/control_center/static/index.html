@@ -355,6 +355,17 @@
           </label>
 
           <div class="field">
+            <span id="draft-priority-label">Priority <em>실행 우선순위</em></span>
+            <div class="priority-options" role="radiogroup" aria-labelledby="draft-priority-label">
+              <label class="priority-option priority-option-low"><input type="radio" name="priority" value="low" /><span>Low · 낮음</span></label>
+              <label class="priority-option priority-option-normal"><input type="radio" name="priority" value="normal" checked /><span>Normal · 보통</span></label>
+              <label class="priority-option priority-option-high"><input type="radio" name="priority" value="high" /><span>High · 높음</span></label>
+              <label class="priority-option priority-option-urgent"><input type="radio" name="priority" value="urgent" /><span>Urgent · 긴급</span></label>
+            </div>
+            <small class="field-error" data-error-for="priority"></small>
+          </div>
+
+          <div class="field">
             <span id="draft-feature-label">Feature <em>선택</em></span>
             <div class="feature-picker-control">
               <input id="draft-feature-name" type="text" value="연결하지 않음" aria-label="선택한 Feature" readonly />
@@ -417,6 +428,15 @@
             <option value="refactor">Refactor · 구조 개선</option><option value="migration">Migration · 이전</option>
             <option value="verification">Verification · 검증</option><option value="maintenance">Maintenance · 유지보수</option>
           </select></label>
+          <div class="field" data-edit-field="priority">
+            <span id="edit-priority-label">Priority <em>실행 우선순위</em></span>
+            <div class="priority-options" role="radiogroup" aria-labelledby="edit-priority-label">
+              <label class="priority-option priority-option-low"><input type="radio" name="priority" value="low" /><span>Low · 낮음</span></label>
+              <label class="priority-option priority-option-normal"><input type="radio" name="priority" value="normal" /><span>Normal · 보통</span></label>
+              <label class="priority-option priority-option-high"><input type="radio" name="priority" value="high" /><span>High · 높음</span></label>
+              <label class="priority-option priority-option-urgent"><input type="radio" name="priority" value="urgent" /><span>Urgent · 긴급</span></label>
+            </div>
+          </div>
           <label class="field" data-edit-field="goal"><span>Goal <b>필수</b></span><textarea name="goal" rows="3" maxlength="2000"></textarea></label>
           <label class="field" data-edit-field="description"><span>Description <em>선택</em></span><textarea name="description" rows="4" maxlength="5000"></textarea></label>
           <div class="field" data-edit-field="feature_id">
@@ -428,7 +448,6 @@
             </div>
             <small class="field-hint" id="edit-feature-hint">Draft·backlog·ready WI의 소속 Feature를 바꿀 수 있습니다.</small>
           </div>
-          <label class="field" data-edit-field="priority"><span>Priority</span><select name="priority"><option value="urgent">Urgent</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select></label>
           <label class="field" data-edit-field="next_action"><span>Next Action <em>선택</em></span><textarea name="next_action" rows="3" maxlength="2000"></textarea></label>
           <footer class="modal-actions">
             <button class="secondary-button" id="cancel-edit" type="button">취소</button>

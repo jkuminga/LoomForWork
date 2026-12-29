@@ -440,6 +440,34 @@ process.stdout.write(context.renderMarkdown("A. alpha\\nB. beta\\na) lower alpha
         )
         self.assertEqual(stored["description"], "목업을 기준으로 구현한다.")
 
+    def test_draft_priority_round_trips_through_creation_edit_and_refinement(self) -> None:
+        for priority in ("urgent", "high", "normal", "low"):
+            with self.subTest(priority=priority):
+                draft = self.create_draft(priority=priority)
+                self.assertEqual(draft["priority"], priority)
+                item_id = str(draft["id"])
+                context = self.client.get(f"/api/work-items/{item_id}").json()
+                self.assertEqual(context["work_item"]["priority"], priority)
+                self.assertIn("priority", context["capabilities"]["editable_fields"])
+                edited = "low" if priority != "low" else "urgent"
+                response = self.client.patch(f"/api/work-items/{item_id}", json={"priority": edited})
+                self.assertEqual(response.status_code, 200, response.text)
+                refined = state_store.refine_draft_work_item(
+                    item_id, next_action="Inspect", acceptance_criteria=["Verified"],
+                    actor="test", database_path=self.database_path,
+                )
+                self.assertEqual(refined["priority"], edited)
+
+    def test_draft_creation_rejects_invalid_priority(self) -> None:
+        for priority in ("critical", "", None):
+            with self.subTest(priority=priority):
+                response = self.client.post("/api/draft-work-items", json={
+                    "title": "Invalid priority", "kind": "research", "goal": "Check validation",
+                    "priority": priority,
+                })
+                self.assertEqual(response.status_code, 422)
+                self.assertIn("priority", response.json()["error"]["fields"])
+
     def test_create_draft_links_feature_and_refinement_preserves_it(self) -> None:
         feature = self.client.post(
             "/api/features", json={"title": "문서 연결", "goal": "원본을 선택한다."}

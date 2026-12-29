@@ -995,6 +995,7 @@ def create_draft_work_item(
     kind: str,
     goal: str,
     actor: str,
+    priority: str = "normal",
     description: str | None = None,
     feature_id: str | None = None,
     work_item_id: str | None = None,
@@ -1013,9 +1014,9 @@ def create_draft_work_item(
             INSERT INTO work_items (
               id, feature_id, title, kind, goal, description, is_draft, status, priority,
               created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, 1, 'backlog', 'normal', ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, 1, 'backlog', ?, ?, ?)
             """,
-            (identifier, feature_id, title, kind, goal, cleaned_description, now, now),
+            (identifier, feature_id, title, kind, goal, cleaned_description, priority, now, now),
         )
         _append_state_event(
             database,
@@ -1090,7 +1091,7 @@ def pause_auto_run_before_work(
 def refine_draft_work_item(
     work_item_id: str,
     *,
-    priority: str,
+    priority: str | None = None,
     next_action: str,
     acceptance_criteria: Sequence[str],
     actor: str,
@@ -1098,7 +1099,7 @@ def refine_draft_work_item(
     auto_run_request_id: str | None = None,
     database_path: str | Path = DEFAULT_DATABASE_PATH,
 ) -> dict[str, Any]:
-    """Turn one Draft WorkItem into a ready WorkItem and create its Criteria atomically."""
+    """Refine a Draft atomically; omitted priority preserves the user's selection."""
 
     cleaned_next_action = next_action.strip()
     cleaned_criteria = [criterion.strip() for criterion in acceptance_criteria]
@@ -1138,7 +1139,7 @@ def refine_draft_work_item(
             """,
             (
                 selected_feature_id,
-                priority,
+                draft["priority"] if priority is None else priority,
                 cleaned_next_action,
                 now,
                 work_item_id,
@@ -1272,7 +1273,7 @@ def get_work_item_management_capabilities(
 
     status = work_item["status"]
     if work_item["is_draft"]:
-        editable_fields = ["title", "kind", "goal", "description", "feature_id"]
+        editable_fields = ["title", "kind", "goal", "description", "priority", "feature_id"]
         allowed_statuses: list[str] = ["cancelled"] if status == "backlog" else []
     elif status in {"backlog", "ready", "blocked"}:
         editable_fields = [

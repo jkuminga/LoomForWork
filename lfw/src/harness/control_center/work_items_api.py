@@ -45,6 +45,7 @@ class DraftWorkItemRequest(BaseModel):
 
     title: str = Field(min_length=1, max_length=200)
     kind: WorkItemKind
+    priority: WorkItemPriority = "normal"
     goal: str = Field(min_length=1, max_length=2000)
     description: str | None = Field(default=None, max_length=5000)
     feature_id: str | None = Field(default=None, min_length=1, max_length=64)
@@ -215,6 +216,7 @@ def create_router() -> APIRouter:
         work_item = state_store.create_draft_work_item(
             title=payload.title,
             kind=payload.kind,
+            priority=payload.priority,
             goal=payload.goal,
             description=payload.description,
             feature_id=payload.feature_id,

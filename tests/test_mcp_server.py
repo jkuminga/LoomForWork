@@ -275,6 +275,7 @@ class StateStoreMCPTests(unittest.IsolatedAsyncioTestCase):
                     "kind": "research",
                     "goal": "초안을 실행 가능한 조사로 다듬는다.",
                     "description": "웹 콘솔에서 생성되는 메모다.",
+                    "priority": "high",
                 },
             )
             draft = draft_result.structured_content
@@ -282,7 +283,6 @@ class StateStoreMCPTests(unittest.IsolatedAsyncioTestCase):
                 "refine_draft_work_item",
                 {
                     "work_item_id": draft["id"],
-                    "priority": "normal",
                     "next_action": "조사 범위를 정리한다.",
                     "acceptance_criteria": ["조사 결과를 문서로 남긴다."],
                 },
@@ -290,9 +290,25 @@ class StateStoreMCPTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(draft_result.is_error)
         self.assertEqual(draft["is_draft"], 1)
+        self.assertEqual(draft["priority"], "high")
         self.assertFalse(refine_result.is_error)
         self.assertEqual(refine_result.structured_content["status"], "ready")
         self.assertEqual(refine_result.structured_content["is_draft"], 0)
+        self.assertEqual(refine_result.structured_content["priority"], "high")
+
+    async def test_draft_priority_defaults_and_validation_through_mcp(self) -> None:
+        async with Client(create_server(self.database_path)) as client:
+            fields = {"title": "Priority", "kind": "research", "goal": "Validate priority"}
+            default = await client.call_tool("create_draft_work_item", fields)
+            self.assertFalse(default.is_error)
+            self.assertEqual(default.structured_content["priority"], "normal")
+            for priority in ("urgent", "high", "normal", "low"):
+                with self.subTest(priority=priority):
+                    result = await client.call_tool("create_draft_work_item", fields | {"priority": priority})
+                    self.assertFalse(result.is_error)
+                    self.assertEqual(result.structured_content["priority"], priority)
+            invalid = await client.call_tool("create_draft_work_item", fields | {"priority": "critical"})
+            self.assertTrue(invalid.is_error)
 
     async def test_codex_can_execute_verify_and_finish_work_through_mcp(self) -> None:
         work_item = state_store.create_work_item(
