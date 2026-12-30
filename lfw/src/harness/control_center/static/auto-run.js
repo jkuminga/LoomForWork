@@ -134,6 +134,10 @@
       }
       if (session.process_problem) node("p", session.process_problem, body);
       interruptionDialog.showModal();
+      // Alert failure must never hide or delay the recovery popup.
+      api(`/api/auto-run/sessions/${encodeURIComponent(id)}/interruption-notification`, {
+        method: "POST", body: JSON.stringify({status: session.status, updated_at: session.updated_at}),
+      }).catch(() => {});
     } catch (error) { detailError.textContent = error.message; }
     finally { interruptionOpening = false; }
   }
