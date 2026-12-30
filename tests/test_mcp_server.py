@@ -20,6 +20,24 @@ class StateStoreMCPTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()
 
+    async def test_domain_and_system_failures_are_distinct_mcp_errors(self):
+        from unittest.mock import patch
+        async with Client(create_server(self.database_path)) as client:
+            missing = await client.call_tool("get_work_context", {"work_item_id": "WI-missing"})
+            self.assertTrue(missing.is_error)
+            self.assertIn("[not_found]", missing.content[0].text)
+            self.assertIn("WI-missing", missing.content[0].text)
+            self.assertIn("before retrying", missing.content[0].text)
+            with patch.object(state_store, "get_preflight_context", side_effect=OSError("disk unavailable")):
+                failure = await client.call_tool("get_work_context", {"work_item_id": "WI-missing"})
+            self.assertTrue(failure.is_error)
+            self.assertIn("[system_error]", failure.content[0].text)
+            self.assertIn("disk unavailable", failure.content[0].text)
+            with patch.object(state_store, "get_preflight_context", side_effect=state_store.ConflictError("invalid state")):
+                conflict = await client.call_tool("get_work_context", {"work_item_id": "WI-missing"})
+            self.assertTrue(conflict.is_error)
+            self.assertIn("[state_error] invalid state", conflict.content[0].text)
+
     async def test_tool_event_list_keeps_summaries_without_repeated_metadata(self) -> None:
         item = state_store.create_ready_work_item(
             title="EVT list", kind="verification", goal="Inspect compact EVT response",
@@ -753,6 +771,10 @@ class StateStoreMCPTests(unittest.IsolatedAsyncioTestCase):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
                 tools = await session.list_tools()
+                missing = await session.call_tool("get_work_context", {"work_item_id": "WI-missing"})
+                self.assertTrue(missing.is_error)
+                self.assertIn("[not_found]", missing.content[0].text)
+                self.assertIn("WI-missing", missing.content[0].text)
                 status = await session.call_tool(
                     "get_project_status",
                     {"next_limit": 5, "activity_limit": 5},

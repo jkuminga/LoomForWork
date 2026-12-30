@@ -15,6 +15,8 @@ from typing import Any, Callable, Mapping
 
 from mcp.server import MCPServer
 
+from .mcp_errors import domain_tool
+
 from . import shared_paths, state_store
 
 
@@ -178,7 +180,7 @@ def create_server(
         ),
     )
 
-    @server.tool(name="inspect_memory_candidate")
+    @domain_tool(server, name="inspect_memory_candidate")
     def inspect_memory_candidate(
         candidate_id: str,
         extra_terms: list[str] | None = None,
@@ -237,7 +239,7 @@ def create_server(
                 candidate=candidate,
             )
 
-    @server.tool(name="finalize_memory_candidate")
+    @domain_tool(server, name="finalize_memory_candidate")
     def finalize_memory_candidate(
         candidate_id: str,
         storage_plan: dict[str, Any] | None = None,
