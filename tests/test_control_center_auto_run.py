@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from src.harness import auto_run, state_store
 from src.harness.control_center.app import create_app
-from src.harness.control_center.auto_run_api import _live_activity
+from src.harness.control_center.auto_run_api import _failure_diagnostics, _live_activity
 
 
 class ControlCenterAutoRunTests(unittest.TestCase):
@@ -130,6 +130,13 @@ class ControlCenterAutoRunTests(unittest.TestCase):
         session = self.client.get(f"/api/auto-run/sessions/{session_id}").json()
         self.assertEqual(session["status"], "paused")
         self.assertIn("/hooks", session["pause_message"])
+        diagnostic = session["failure_diagnostics"]
+        self.assertEqual(diagnostic["stage"], "ups")
+        self.assertEqual(diagnostic["work_item_id"], self.wi)
+        self.assertEqual(diagnostic["session_id"], session_id)
+        self.assertIsNone(diagnostic["run_id"])
+        self.assertEqual(diagnostic["request_id"], session["current_request"]["id"])
+        self.assertIn("/hooks", diagnostic["recovery"])
         with state_store._transaction(self.database) as db:
             request = db.execute("SELECT * FROM auto_run_execution_requests").fetchone()
             self.assertEqual(request["status"], "cancelled")
@@ -138,6 +145,40 @@ class ControlCenterAutoRunTests(unittest.TestCase):
             self.assertEqual(request["codex_pid"], 1234)
             self.assertIn(request["id"], session["pause_reason"])
             self.assertEqual(db.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
+
+    def test_failure_diagnostics_keep_run_and_request_correlation(self):
+        diagnostic = _failure_diagnostics(
+            {"id": "session", "pause_reason": "criterion unresolved"},
+            {"work_item_id": self.wi},
+            {"id": "request", "run_id": "RUN-example"},
+        )
+        self.assertEqual(diagnostic["run_id"], "RUN-example")
+        self.assertEqual(diagnostic["request_id"], "request")
+        self.assertIsNone(_failure_diagnostics({"id": "session"}, None, None))
+
+    def test_failure_diagnostics_cover_worker_git_codex_and_publication(self):
+        session_id = auto_run.create_session(self.database, self.wi, "test-model", self.root)
+        for reason, stage in [
+            ("오토런 워커 시작 실패 (missing executable)", "worker"),
+            ("git commit failed: identity unknown", "git"),
+            ("Codex start failed (missing executable)", "codex"),
+            ("criterion unresolved", "run"),
+        ]:
+            with self.subTest(stage=stage):
+                with state_store._transaction(self.database) as db:
+                    auto_run._pause_session(db, session_id, reason)
+                detail = self.client.get(f"/api/auto-run/sessions/{session_id}").json()
+                diagnostic = detail["failure_diagnostics"]
+                self.assertEqual(diagnostic["stage"], stage)
+                self.assertEqual(diagnostic["reason"], reason)
+                self.assertEqual(diagnostic["work_item_id"], self.wi)
+                self.assertTrue(diagnostic["recovery"])
+                self.assertEqual(detail["status"], "paused")
+        with state_store._transaction(self.database) as db:
+            db.execute("UPDATE auto_run_sessions SET publish_error = ?, publish_status = 'failed' WHERE id = ?", ("gh authentication failed", session_id))
+        diagnostic = self.client.get(f"/api/auto-run/sessions/{session_id}").json()["failure_diagnostics"]
+        self.assertEqual(diagnostic["stage"], "publish")
+        self.assertEqual(diagnostic["reason"], "gh authentication failed")
 
     def test_pause_guidance_distinguishes_process_and_git_errors(self):
         session_id = auto_run.create_session(self.database, self.wi, "test-model", self.root)

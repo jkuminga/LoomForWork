@@ -254,6 +254,36 @@ def _live_activity(log: Path, request_id: str, usage_out: dict | None = None, *,
     return list(activity.values())
 
 
+def _failure_diagnostics(session: dict, current: dict | None, request: sqlite3.Row | None) -> dict | None:
+    """Describe persisted failures without changing worker or recovery state.
+
+    stage is the failing boundary; IDs correlate console output with work records.
+    """
+    reason = session.get("publish_error") or session.get("pause_reason")
+    if not reason:
+        return None
+    lower = reason.lower()
+    if session.get("publish_error"):
+        stage, recovery = "publish", "Git·원격 저장소 인증과 PR 상태를 확인한 뒤 PR 게시를 재시도하세요."
+    elif "ups" in lower:
+        stage, recovery = "ups", "프로젝트 신뢰 상태와 Codex /hooks의 하네스 훅 승인을 확인한 뒤 재개하세요."
+    elif lower.startswith(("git ", "worktree", "staged git", "wi commit", "next workitem", "수동 커밋")):
+        stage, recovery = "git", "작업 트리·브랜치·HEAD와 상세 원인을 확인하세요. 자동으로 변경을 덮어쓰지 않습니다."
+    elif "워커" in reason or "worker" in lower:
+        stage, recovery = "worker", "워커 로그와 실행 환경을 확인하고 이전 프로세스 종료 후 재개하세요."
+    elif lower.startswith("codex"):
+        stage, recovery = "codex", "Codex 실행 환경과 상세 오류를 확인하고 이전 프로세스 종료 후 재개하세요."
+    else:
+        stage, recovery = "run", "상세 원인과 작업 기록을 확인하고 필요한 입력·상태를 수정한 뒤 재개하세요."
+    return {
+        "stage": stage, "reason": reason, "recovery": recovery,
+        "session_id": session["id"],
+        "work_item_id": current["work_item_id"] if current else None,
+        "run_id": request["run_id"] if request else None,
+        "request_id": request["id"] if request else None,
+    }
+
+
 def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
     session = state_store._require_row(
         db,
@@ -282,7 +312,7 @@ def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
         WHERE q.session_id = ? AND q.work_item_id = ?
         ORDER BY q.created_at DESC, q.rowid DESC LIMIT 1
         """,
-        (session_id, current["work_item_id"] if current else None),
+        (session_id, current["work_item_id"] if current else items[-1]["work_item_id"] if items else None),
     ).fetchone()
     resume_kind = None
     if session["status"] == "paused" and current:
@@ -330,6 +360,7 @@ def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
         "current_request": dict(last_request) if last_request else None,
         "current_work_item_id": current["work_item_id"] if current else None,
         "pause_message": _pause_message(session["pause_reason"], last_request),
+        "failure_diagnostics": _failure_diagnostics(session, current or (items[-1] if items else None), last_request),
         "resume_kind": resume_kind,
         "resume_final_run_id": current["final_check_run_id"] if resume_kind == "final_check" else None,
         "process_problem": process_problem,

@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server import MCPServer
+
+from .mcp_errors import domain_tool
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import review_plans, shared_paths, state_store
@@ -42,7 +44,7 @@ def create_server(
         ),
     )
 
-    @server.tool(name="get_project_status")
+    @domain_tool(server, name="get_project_status")
     def get_project_status(
         next_limit: int = 10,
         activity_limit: int = 20,
@@ -64,7 +66,7 @@ def create_server(
             ),
         }
 
-    @server.tool(name="get_work_context")
+    @domain_tool(server, name="get_work_context")
     def get_work_context(work_item_id: str) -> dict[str, Any]:
         """Read the compact preflight context for one selected WorkItem.
 
@@ -77,7 +79,7 @@ def create_server(
             work_item_id, database_path=database_path
         )
 
-    @server.tool(name="create_work_item_memo")
+    @domain_tool(server, name="create_work_item_memo")
     def create_work_item_memo(
         work_item_id: str,
         title: str,
@@ -101,7 +103,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="search_work_items")
+    @domain_tool(server, name="search_work_items")
     def search_work_items(
         terms: list[str],
         statuses: list[Literal["backlog", "ready", "blocked"]] | None = None,
@@ -126,7 +128,7 @@ def create_server(
             )
         }
 
-    @server.tool(name="list_features")
+    @domain_tool(server, name="list_features")
     def list_features() -> dict[str, Any]:
         """List existing Features and their progress for planning and duplicate checks.
 
@@ -135,7 +137,7 @@ def create_server(
 
         return {"features": state_store.list_features(database_path=database_path)}
 
-    @server.tool(name="create_feature")
+    @domain_tool(server, name="create_feature")
     def create_feature(
         title: str,
         goal: str,
@@ -155,7 +157,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="update_feature")
+    @domain_tool(server, name="update_feature")
     def update_feature(
         feature_id: str,
         title: str | None = None,
@@ -191,7 +193,7 @@ def create_server(
             )
         return feature
 
-    @server.tool(name="create_work_item")
+    @domain_tool(server, name="create_work_item")
     def create_work_item(
         title: str,
         kind: Literal[
@@ -230,7 +232,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="create_ready_work_item")
+    @domain_tool(server, name="create_ready_work_item")
     def create_ready_work_item(
         title: str,
         kind: Literal[
@@ -271,7 +273,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="create_draft_work_item")
+    @domain_tool(server, name="create_draft_work_item")
     def create_draft_work_item(
         title: str,
         kind: Literal[
@@ -305,7 +307,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="refine_draft_work_item")
+    @domain_tool(server, name="refine_draft_work_item")
     def refine_draft_work_item(
         work_item_id: str,
         next_action: str,
@@ -336,7 +338,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="pause_auto_run_before_work")
+    @domain_tool(server, name="pause_auto_run_before_work")
     def pause_auto_run_before_work(work_item_id: str, auto_run_request_id: str, reason: str) -> dict[str, Any]:
         """Record a concrete Draft refinement or prior Run recovery blocker before opening any Run."""
         if auto_run_request_id != os.environ.get("HARNESS_AUTO_RUN_REQUEST_ID"):
@@ -345,7 +347,7 @@ def create_server(
             work_item_id, auto_run_request_id, reason, database_path=database_path,
         )
 
-    @server.tool(name="revise_work_item")
+    @domain_tool(server, name="revise_work_item")
     def revise_work_item(
         work_item_id: str,
         title: str | None = None,
@@ -382,7 +384,7 @@ def create_server(
             arguments["next_action"] = next_action
         return state_store.revise_work_item(work_item_id, **arguments)
 
-    @server.tool(name="manage_criterion")
+    @domain_tool(server, name="manage_criterion")
     def manage_criterion(
         action: Literal["add", "revise", "waive"],
         work_item_id: str | None = None,
@@ -432,7 +434,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="change_work_item_state")
+    @domain_tool(server, name="change_work_item_state")
     def change_work_item_state(
         work_item_id: str,
         status: Literal["ready", "blocked", "cancelled"],
@@ -457,7 +459,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="close_work_item")
+    @domain_tool(server, name="close_work_item")
     def close_work_item(work_item_id: str, reason: str) -> dict[str, Any]:
         """Close one ready WorkItem after an explicit user completion request.
 
@@ -476,7 +478,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="start_work")
+    @domain_tool(server, name="start_work")
     def start_work(
         work_item_id: str,
         intent: str,
@@ -507,7 +509,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="resolve_artifact")
+    @domain_tool(server, name="resolve_artifact")
     def resolve_artifact(
         artifact_id: str,
         verification_status: Literal["passed", "failed"],
@@ -526,7 +528,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="verify_criterion")
+    @domain_tool(server, name="verify_criterion")
     def verify_criterion(
         criterion_id: str,
         artifact_id: str,
@@ -546,7 +548,7 @@ def create_server(
             actor="codex", database_path=database_path,
         )
 
-    @server.tool(name="list_run_tool_events")
+    @domain_tool(server, name="list_run_tool_events")
     def list_run_tool_events(run_id: str, unreviewed_only: bool = False) -> dict[str, Any]:
         """Read compact, ordered tool events and snapshot_max_seq from one DB snapshot.
 
@@ -565,7 +567,7 @@ def create_server(
         ]
         return snapshot
 
-    @server.tool(name="save_review_plan")
+    @domain_tool(server, name="save_review_plan")
     def save_review_plan(run_id: str, plan: dict[str, Any]) -> dict[str, Any]:
         """Validate full snapshot coverage and atomically publish immutable decisions.
 
@@ -578,12 +580,12 @@ def create_server(
         """
         return _review_plan_call(review_plans.save_review_plan, run_id, plan, database_path=database_path)
 
-    @server.tool(name="get_review_plan")
+    @domain_tool(server, name="get_review_plan")
     def get_review_plan(run_id: str) -> dict[str, Any]:
         """Read and validate an existing immutable plan; never recreate a damaged file."""
         return _review_plan_call(review_plans.load_review_plan, run_id, database_path=database_path)
 
-    @server.tool(name="apply_review_plan_event")
+    @domain_tool(server, name="apply_review_plan_event")
     def apply_review_plan_event(run_id: str, event_id: str) -> dict[str, Any]:
         """Apply one saved EVT decision using its exact Artifact and Evidence fields.
 
@@ -592,7 +594,7 @@ def create_server(
         """
         return _review_plan_call(review_plans.apply_review_plan_event, run_id, event_id, database_path=database_path)
 
-    @server.tool(name="finalize_review_plan")
+    @domain_tool(server, name="finalize_review_plan")
     def finalize_review_plan(run_id: str) -> dict[str, Any]:
         """Acknowledge applied plan decisions and scrub summaries atomically.
 
@@ -602,12 +604,12 @@ def create_server(
         """
         return _review_plan_call(review_plans.finalize_review_plan, run_id, database_path=database_path)
 
-    @server.tool(name="get_run_review_status")
+    @domain_tool(server, name="get_run_review_status")
     def get_run_review_status(run_id: str) -> dict[str, Any]:
         """Read unreviewed and inconsistent EVT IDs without tool summaries."""
         return state_store.get_run_review_status(run_id, database_path=database_path)
 
-    @server.tool(name="delete_review_plan")
+    @domain_tool(server, name="delete_review_plan")
     def delete_review_plan(run_id: str) -> dict[str, Any]:
         """After finish_work succeeds, remove a validated fully applied plan.
 
@@ -616,17 +618,17 @@ def create_server(
         """
         return _review_plan_call(review_plans.delete_review_plan, run_id, database_path=database_path)
 
-    @server.tool(name="list_runs_with_unreviewed_tool_events")
+    @domain_tool(server, name="list_runs_with_unreviewed_tool_events")
     def list_runs_with_unreviewed_tool_events(work_item_id: str) -> dict[str, Any]:
         """Before start_work, find historical Runs needing review for this selected WI."""
         return {"runs": state_store.list_runs_with_unreviewed_tool_events(work_item_id, database_path=database_path)}
 
-    @server.tool(name="get_run_review_context")
+    @domain_tool(server, name="get_run_review_context")
     def get_run_review_context(run_id: str) -> dict[str, Any]:
         """Read historical EVTs, Artifacts, Evidence and ACs for plan-less recovery."""
         return state_store.get_run_review_context(run_id, database_path=database_path)
 
-    @server.tool(name="recover_review_plan")
+    @domain_tool(server, name="recover_review_plan")
     def recover_review_plan(work_item_id: str, run_id: str) -> dict[str, Any]:
         """Replay a validated historical plan before starting the selected WI.
 
@@ -637,7 +639,7 @@ def create_server(
         """
         return _review_plan_call(review_plans.recover_review_plan, work_item_id, run_id, database_path=database_path)
 
-    @server.tool(name="apply_unplanned_review_recovery")
+    @domain_tool(server, name="apply_unplanned_review_recovery")
     def apply_unplanned_review_recovery(work_item_id: str, run_id: str, decisions: list[dict[str, Any]]) -> dict[str, Any]:
         """Apply confident EVT decisions only when historical JSON is missing/damaged.
 
@@ -647,7 +649,7 @@ def create_server(
         """
         return _review_plan_call(review_plans.apply_unplanned_review_recovery, work_item_id, run_id, decisions, database_path=database_path)
 
-    @server.tool(name="get_postflight_status")
+    @domain_tool(server, name="get_postflight_status")
     def get_postflight_status(work_item_id: str, view: Literal["full", "final"] = "full") -> dict[str, Any]:
         """Read the completion checklist before finishing the active Run.
 
@@ -661,7 +663,7 @@ def create_server(
             work_item_id, view=view, database_path=database_path
         )
 
-    @server.tool(name="finish_work")
+    @domain_tool(server, name="finish_work")
     def finish_work(
         run_id: str,
         outcome: Literal[
@@ -717,7 +719,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="recover_abandoned_work")
+    @domain_tool(server, name="recover_abandoned_work")
     def recover_abandoned_work(
         work_item_id: str,
         expected_run_id: str,
@@ -743,7 +745,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="create_memory_candidate")
+    @domain_tool(server, name="create_memory_candidate")
     def create_memory_candidate(
         run_id: str,
         proposed_type: Literal[
@@ -781,7 +783,7 @@ def create_server(
             database_path=database_path,
         )
 
-    @server.tool(name="list_memory_candidates")
+    @domain_tool(server, name="list_memory_candidates")
     def list_memory_candidates(run_id: str | None = None) -> dict[str, Any]:
         """List pending Memory Candidates, optionally limited to one Run.
 

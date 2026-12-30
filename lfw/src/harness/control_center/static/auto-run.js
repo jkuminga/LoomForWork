@@ -1035,7 +1035,7 @@
       if (parent.scrollHeight > parent.clientHeight) scrollParents.push([parent, parent.scrollTop, parent.scrollLeft]);
     }
     const previousError = detail.querySelector(".auto-run-error-details");
-    const errorWasOpen = previousError?.open && previousError.dataset.reason === session?.pause_reason;
+    const errorWasOpen = previousError?.open && previousError.dataset.reason === (session?.failure_diagnostics?.reason || session?.pause_reason);
     detail.replaceChildren();
     if (!session) return;
     document.querySelector("#dock-summary").textContent = `오토런 · ${labels[session.status] || session.status}`;
@@ -1116,13 +1116,19 @@
     if (controlError) node("p", controlError, controls).setAttribute("role", "alert");
     if (session.pause_reason) {
       node("p", session.pause_message || session.pause_reason, summary);
-      if (session.pause_message && session.pause_message !== session.pause_reason) {
-        const diagnostics = node("details", "", summary);
-        diagnostics.className = "auto-run-error-details";
-        diagnostics.dataset.reason = session.pause_reason;
-        diagnostics.open = Boolean(errorWasOpen);
-        node("summary", "상세 오류", diagnostics);
-        node("p", session.pause_reason, diagnostics);
+    }
+    if (session.failure_diagnostics) {
+      const failure = session.failure_diagnostics;
+      const diagnostics = node("details", "", summary);
+      diagnostics.className = "auto-run-error-details";
+      diagnostics.dataset.reason = failure.reason;
+      diagnostics.open = Boolean(errorWasOpen);
+      const stageLabels = {worker: "워커 실행", ups: "UPS (요청 시작 훅)", codex: "Codex 실행", git: "Git 작업", publish: "PR 게시", run: "Run (작업 실행)"};
+      node("summary", `상세 오류 · ${stageLabels[failure.stage] || failure.stage}`, diagnostics);
+      node("p", failure.reason, diagnostics);
+      node("p", failure.recovery, diagnostics);
+      for (const [key, label] of [["session_id", "세션"], ["work_item_id", "WI (작업 항목)"], ["run_id", "Run (실행 기록)"], ["request_id", "실행 요청"]]) {
+        if (failure[key]) node("p", `${label}: ${failure[key]}`, diagnostics);
       }
     }
     const current = session.status === "cancelled" ? null : session.items.find(item => item.work_item_id === session.current_work_item_id);
