@@ -533,3 +533,7 @@
 .auto-run-usage-thresholds input:disabled { opacity: .5; background: var(--paper-muted); }
 .auto-run-usage-guard > p { flex-basis: 100%; margin: 0; color: var(--ink-soft); font-size: calc(11px * var(--font-scale)); line-height: 1.6; }
 .auto-run-usage-summary { margin: 0; color: var(--ink-soft); font-size: calc(12px * var(--font-scale)); line-height: 1.6; }
+
+.auto-run-resume-command { padding: 14px; border-radius: 6px; background: #182820; color: #eef5f0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font-size: calc(12px * var(--font-scale)); }
+.auto-run-interruption h3 { margin: 20px 0 8px; font-size: calc(16px * var(--font-scale)); }
+.auto-run-interruption .auto-run-completion-body > p { overflow-wrap: anywhere; }

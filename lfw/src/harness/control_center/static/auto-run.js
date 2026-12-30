@@ -57,7 +57,91 @@
     completionError = "";
     if (completionFocus?.isConnected) completionFocus.focus({preventScroll: true});
     showNextCompletion();
+    showNextInterruption();
   });
+
+  const interruptionQueue = [];
+  let interruptionSessionId = null;
+  let interruptionOpening = false;
+  let interruptionGeneration = 0;
+  let interruptionFocus = null;
+  const interruptionDialog = document.createElement("dialog");
+  interruptionDialog.id = "auto-run-interruption-dialog";
+  interruptionDialog.className = "auto-run-completion auto-run-interruption";
+  interruptionDialog.setAttribute("aria-labelledby", "auto-run-interruption-title");
+  document.body.append(interruptionDialog);
+  interruptionDialog.addEventListener("close", () => {
+    interruptionSessionId = null;
+    if (interruptionFocus?.isConnected) interruptionFocus.focus({preventScroll: true});
+    showNextCompletion();
+    showNextInterruption();
+  });
+
+  async function showInterruption(id) {
+    if (interruptionOpening || interruptionDialog.open || completionDialog.open) return;
+    interruptionOpening = true;
+    const generation = ++interruptionGeneration;
+    try {
+      const session = await api(`/api/auto-run/sessions/${encodeURIComponent(id)}`);
+      if (!active || generation !== interruptionGeneration || !["paused", "cancelled"].includes(session.status)) return;
+      interruptionSessionId = id;
+      interruptionFocus = document.activeElement;
+      interruptionDialog.replaceChildren();
+      const header = node("header", "", interruptionDialog);
+      node("h2", session.status === "paused" ? "오토런이 일시정지되었습니다" : "오토런 세션이 종료되었습니다", header).id = "auto-run-interruption-title";
+      node("strong", session.name || `세션 ${id.slice(0, 8)}`, header);
+      const body = node("div", "", interruptionDialog);
+      body.className = "auto-run-completion-body";
+      node("p", session.status === "cancelled" ? "사용자 요청으로 오토런 세션을 종료했습니다."
+        : session.pause_message || session.pause_reason || "오토런 세션이 일시정지되었습니다.", body);
+      if (session.pause_message && session.pause_reason && session.pause_message !== session.pause_reason) {
+        const raw = node("details", "", body);
+        node("summary", "상세 오류", raw);
+        node("p", session.pause_reason, raw);
+      }
+      if (session.status === "paused") {
+        node("h3", "자동으로 다시 시도하기", body);
+        node("p", session.manual_conversation
+          ? "같은 Codex 대화에서 이전 오류와 현재 상태를 확인하고 해결을 시도할 수 있습니다. 일시적인 오류라면 재개만으로 진행될 수 있습니다."
+          : "저장된 Codex 대화가 없으므로 새 실행에서 현재 상태를 확인합니다. 일시적인 오류라면 재개만으로 진행될 수 있습니다.", body);
+      } else node("p", "종료한 오토런은 재개할 수 없습니다. 아래 명령은 Codex 대화 확인·수정용입니다.", body);
+      node("h3", "직접 확인하고 수정하기", body);
+      node("p", "같은 문제가 반복되거나 직접 확인하고 싶다면 터미널에서 아래 명령을 실행하세요. 직접 확인은 필수가 아닙니다.", body);
+      const manual = session.manual_conversation;
+      if (manual) {
+        node("p", `WI: ${manual.work_item_id} · Codex 대화: ${manual.thread_id}`, body);
+        const command = node("pre", "", body);
+        command.className = "auto-run-resume-command";
+        node("code", manual.command, command);
+        const copy = node("button", "명령어 복사", body);
+        copy.type = "button"; copy.className = "secondary-button";
+        const feedback = node("p", "", body); feedback.setAttribute("role", "status");
+        copy.addEventListener("click", async () => {
+          try { await navigator.clipboard.writeText(manual.command); feedback.textContent = "명령어를 복사했습니다."; }
+          catch { feedback.textContent = "자동 복사가 불가능합니다. 위 명령어를 직접 선택해 복사하세요."; }
+        });
+        node("p", "같은 작업 폴더·브랜치에서 수정하고 커밋·브랜치 전환·병합은 하지 마세요. 오토런이 WI 시작 당시의 커밋을 기준으로 완료 커밋을 만들기 때문에 수동 커밋은 자동 완료를 막을 수 있습니다. 수동 대화는 오토런 실행 기록에 포함되지 않습니다.", body);
+      } else node("p", "이 WI에 저장된 Codex 대화 ID가 없어 재개 명령을 제공할 수 없습니다. 실행 오류를 확인하세요.", body);
+      if (session.status === "paused") node("p", "수동 작업을 했다면 해당 Codex를 종료한 뒤 오토런을 재개하세요. 수동 Codex 종료 여부는 자동 감지하지 않습니다.", body);
+      const footer = node("footer", "", interruptionDialog);
+      const close = node("button", "닫기", footer); close.type = "button"; close.className = "secondary-button";
+      close.addEventListener("click", () => interruptionDialog.close());
+      if (session.status === "paused" && session.resume_kind) {
+        const resume = node("button", session.resume_kind === "final_check" ? "최종 검토 재개" : "오토런 재개", footer);
+        resume.type = "button"; resume.className = "primary-button"; resume.disabled = Boolean(session.process_problem);
+        resume.addEventListener("click", () => controlSession(id, session.resume_kind === "final_check"
+          ? `resume-final-check/${encodeURIComponent(session.resume_final_run_id)}` : "resume"));
+      }
+      if (session.process_problem) node("p", session.process_problem, body);
+      interruptionDialog.showModal();
+    } catch (error) { detailError.textContent = error.message; }
+    finally { interruptionOpening = false; }
+  }
+
+  function showNextInterruption() {
+    if (!active || completionDialog.open || interruptionDialog.open || interruptionOpening || !interruptionQueue.length) return;
+    showInterruption(interruptionQueue.shift());
+  }
 
   function observeCompletions(values) {
     for (const value of values) {
@@ -67,16 +151,19 @@
         completionSession = {...completionSession, ...value};
         renderCompletion();
       }
+      if (previous && previous !== value.status && ["paused", "cancelled"].includes(value.status)) interruptionQueue.push(value.id);
+      if (interruptionSessionId === value.id && !["paused", "cancelled"].includes(value.status)) interruptionDialog.close();
       if (previous && previous !== "completed" && value.status === "completed" && !completionNotified.has(value.id)) {
         completionNotified.add(value.id);
         completionQueue.push(value);
       }
     }
     showNextCompletion();
+    showNextInterruption();
   }
 
   function showNextCompletion() {
-    if (!active || completionDialog.open || !completionQueue.length) return;
+    if (!active || completionDialog.open || interruptionDialog.open || interruptionOpening || !completionQueue.length) return;
     completionSession = completionQueue.shift();
     completionFocus = document.activeElement;
     renderCompletion();
@@ -1017,6 +1104,11 @@
       action("세션 종료", "end", Boolean(session.process_problem));
       if (session.process_problem) node("p", session.process_problem, controls);
     }
+    if (["paused", "cancelled"].includes(session.status)) {
+      const help = node("button", "중단 안내 · Codex 대화 열기", controls);
+      help.type = "button"; help.className = "secondary-button";
+      help.addEventListener("click", () => showInterruption(session.id));
+    }
     if (session.status === "completed") {
       if (session.publish_error) node("p", session.publish_error, controls).setAttribute("role", "alert");
       if (["failed", "pending", "publishing"].includes(session.publish_status)) action("PR 게시 재시도", "publish");
@@ -1563,15 +1655,19 @@
 
   async function controlSession(id, path) {
     if (controlling) return;
+    if ((path === "resume" || path.startsWith("resume-final-check/")) &&
+        !window.confirm("직접 작업하던 Codex 세션을 종료한 뒤 재개하는 것이 맞나요?\n수동 작업을 하지 않았다면 그대로 재개할 수 있습니다.")) return;
     controlling = true;
     controlError = "";
     renderedDetail = null;
     detail.querySelectorAll("button").forEach(button => { button.disabled = true; });
     try {
       const session = await api(`/api/auto-run/sessions/${encodeURIComponent(id)}/${path}`, {method: "POST"});
+      if (interruptionSessionId === id) interruptionDialog.close();
       if (sessionId === id) renderDetail(session);
     } catch (error) {
       if (sessionId === id) controlError = error.message;
+      if (interruptionSessionId === id) node("p", error.message, interruptionDialog).setAttribute("role", "alert");
     } finally {
       controlling = false;
       renderedDetail = null;
@@ -1673,6 +1769,9 @@
     leave() {
       closeWIPreview();
       active = false;
+      interruptionGeneration++;
+      interruptionQueue.length = 0;
+      if (interruptionDialog.open) interruptionDialog.close();
       if (completionDialog.open) completionDialog.close();
       createLink.classList.add("hidden");
       clearInterval(poll);

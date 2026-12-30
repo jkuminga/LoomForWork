@@ -26,7 +26,7 @@ def claim_request(
     session_id: str,
     turn_id: str,
     cwd: str,
-) -> dict[str, str]:
+) -> dict[str, str | bool]:
     """Bind one pending worker request to the Codex thread and turn."""
     with state_store._transaction(database_path) as db:
         request = db.execute(
@@ -57,7 +57,8 @@ def claim_request(
                 """,
                 (session_id, turn_id, state_store._utc_now(), request_id),
             )
-        return {field: request[field] for field in ("id", "session_id", "work_item_id", "kind")}
+        return {**{field: request[field] for field in ("id", "session_id", "work_item_id", "kind")},
+                "is_resume": bool(request["is_resume"])}
 
 
 def _process_start(pid: int) -> tuple[str, str] | None:
@@ -116,6 +117,10 @@ def _cancel_request(
     db: sqlite3.Connection, request: Mapping[str, str | None], reason: str,
 ) -> None:
     """Settle this request and interrupt the exact Run it opened if still active."""
+    # A request cancelled before UPS delivery must not lose the pending context.
+    if request["is_resume"] and request["claimed_at"] is None:
+        db.execute("UPDATE auto_run_sessions SET resume_context_pending = 1 WHERE id = ?",
+                   (request["session_id"],))
     run_id = request["run_id"]
     if run_id is not None:
         run = state_store._require_row(
@@ -317,7 +322,7 @@ def _resume(
             db.execute(
                 """
                 UPDATE auto_run_sessions SET status = ?, worker_pid = ?,
-                  worker_process_started_at = ?, pause_reason = NULL, updated_at = ?
+                  worker_process_started_at = ?, pause_reason = NULL, resume_context_pending = 1, updated_at = ?
                 WHERE id = ?
                 """,
                 ("queued" if queue else "running", pid, started_at, state_store._utc_now(), session_id),
@@ -370,14 +375,17 @@ def _worktree_snapshot(worktree: str) -> str:
 
 def _register_request(db, item, kind: str) -> str:
     request_id = str(uuid4())
+    pending = db.execute("SELECT resume_context_pending FROM auto_run_sessions WHERE id = ?",
+                         (item["session_id"],)).fetchone()[0]
     db.execute(
         """
         INSERT INTO auto_run_execution_requests
-          (id, session_id, work_item_id, kind, status, created_at)
-        VALUES (?, ?, ?, ?, 'pending', ?)
+          (id, session_id, work_item_id, kind, status, created_at, is_resume)
+        VALUES (?, ?, ?, ?, 'pending', ?, ?)
         """,
-        (request_id, item["session_id"], item["work_item_id"], kind, state_store._utc_now()),
+        (request_id, item["session_id"], item["work_item_id"], kind, state_store._utc_now(), pending),
     )
+    db.execute("UPDATE auto_run_sessions SET resume_context_pending = 0 WHERE id = ?", (item["session_id"],))
     return request_id
 
 
@@ -492,6 +500,7 @@ def _complete_item(database_path: Path, session_id: str, work_item_id: str) -> s
             db, work_item_id, actor="auto_run_worker", reason=f"Approved by {request['run_id']}",
         )
         now = state_store._utc_now()
+        db.execute("UPDATE auto_run_sessions SET resume_context_pending = 0 WHERE id = ?", (session_id,))
         db.execute(
             """
             UPDATE auto_run_session_items SET status = 'completed', commit_id = ?, updated_at = ?
@@ -706,6 +715,26 @@ def _queued_continuation(database_path: Path, session_id: str) -> tuple[str | No
             if run["status"] == "succeeded":
                 return None, True
         return None, False
+
+
+def _recheck_resumed_approval(database_path: Path, session_id: str, work_item_id: str) -> tuple[str | None, bool]:
+    """Reuse an unchanged approval; reserve a fresh review for changed files."""
+    db = state_store.open_database(database_path)
+    try:
+        item, previous = _completion_context(db, session_id, work_item_id)
+    finally:
+        db.close()
+    _check_branch(item)
+    tree = _worktree_snapshot(item["worktree_path"])
+    if tree == previous["review_tree"]:
+        return None, True
+    if _git(item["worktree_path"], "rev-parse", "HEAD") != item["base_head"]:
+        raise state_store.ConflictError("수동 커밋으로 Git 기준점이 변경되었습니다. 오토런은 수동 커밋·브랜치 변경을 지원하지 않습니다.")
+    with state_store._transaction(database_path) as db:
+        current, request = _completion_context(db, session_id, work_item_id)
+        if current != item or request != previous:
+            raise state_store.ConflictError("Review context changed while checking resumed files")
+        return _register_request(db, current, "final_check"), False
 
 
 def _console_codex_args(database_path: Path, session_id: str) -> list[str]:
@@ -977,6 +1006,8 @@ def main() -> None:
             if args.start_session is not None:
                 reserved, approved = _queued_continuation(database_path, session_id)
             codex_args = _console_codex_args(database_path, session_id) + args.codex_arg
+            if approved:
+                reserved, approved = _recheck_resumed_approval(database_path, session_id, work_item_id)
             if (args.resume is not None or args.start_session is not None) and not approved and reserved is None:
                 reserved = _reserve_final_check(database_path, session_id, work_item_id)
             while work_item_id is not None:

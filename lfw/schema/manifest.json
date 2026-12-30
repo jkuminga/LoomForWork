@@ -17,6 +17,12 @@
       "to": 3,
       "file": "migrations/002-to-003.sql",
       "sha256": "f39f57e198a954208307c027738835019b96f95e6dd3d538962060934a8a30c1"
+    },
+    {
+      "from": 3,
+      "to": 4,
+      "file": "migrations/003-to-004.sql",
+      "sha256": "61d4a0cf63f5208613c0753704b22108bd7316225a73ffc606d4f484e6ed9829"
     }
   ]
 }

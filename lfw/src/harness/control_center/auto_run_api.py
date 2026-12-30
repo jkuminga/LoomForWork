@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -256,7 +257,7 @@ def _live_activity(log: Path, request_id: str, usage_out: dict | None = None, *,
 def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
     session = state_store._require_row(
         db,
-        "SELECT id, name, status, branch_name, pause_reason, publish_status, pr_url, publish_error, created_at, updated_at, worker_pid, worker_process_started_at, usage_guard_enabled, five_hour_min_remaining, weekly_min_remaining FROM auto_run_sessions WHERE id = ?",
+        "SELECT id, name, status, worktree_path, branch_name, pause_reason, publish_status, pr_url, publish_error, created_at, updated_at, worker_pid, worker_process_started_at, usage_guard_enabled, five_hour_min_remaining, weekly_min_remaining FROM auto_run_sessions WHERE id = ?",
         (session_id,), "auto-run session",
     )
     items = [
@@ -332,6 +333,12 @@ def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
         "resume_kind": resume_kind,
         "resume_final_run_id": current["final_check_run_id"] if resume_kind == "final_check" else None,
         "process_problem": process_problem,
+        "manual_conversation": {
+            "work_item_id": current["work_item_id"],
+            "thread_id": current["codex_thread_id"],
+            "command": shlex.join(["env", "-u", auto_run.REQUEST_ENV, "codex", "resume",
+                                   current["codex_thread_id"], "-C", session["worktree_path"]]),
+        } if session["status"] in ("paused", "cancelled") and current and current["codex_thread_id"] else None,
     }
 
 

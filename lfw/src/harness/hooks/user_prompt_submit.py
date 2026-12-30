@@ -287,6 +287,13 @@ def dispatch_user_prompt_submit(
         output["hookSpecificOutput"]["additionalContext"] += (
             "\nFollow the auto-run branch of $work-start, then the shared $work-finish."
         )
+        if request["is_resume"]:
+            output["hookSpecificOutput"]["additionalContext"] += (
+                "\n중단된 오토런을 재개하는 첫 실행입니다. 사용자가 같은 Codex 대화에서 수동 작업했을 수 있지만 "
+                "그랬다고 단정하지 마세요. 중단 이후 대화, 현재 파일·Git 상태, 기존 Run과 검증 기록을 확인하고 "
+                "남은 작업을 판단하세요. 수동 수정은 자동 검증 근거가 아니므로 필요한 검증을 다시 수행하세요. "
+                "최종 검토 요청이면 구현이나 AC 변경 없이 검토만 한다는 기존 규칙을 유지하세요."
+            )
         return output
     request_text = strip_work_prefix(prompt)
     if request_text is None:

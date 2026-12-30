@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS auto_run_execution_requests (
   codex_turn_id TEXT,
   created_at TEXT NOT NULL,
   claimed_at TEXT,
-  ended_at TEXT,
+  ended_at TEXT, is_resume INTEGER NOT NULL DEFAULT 0 CHECK (is_resume IN (0, 1)),
   FOREIGN KEY (session_id, work_item_id)
     REFERENCES auto_run_session_items(session_id, work_item_id)
 );
@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS auto_run_sessions (
   publish_error TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
-, name TEXT CHECK (name IS NULL OR length(trim(name)) BETWEEN 1 AND 100), usage_guard_enabled INTEGER NOT NULL DEFAULT 0 CHECK (usage_guard_enabled IN (0, 1)), five_hour_min_remaining INTEGER NOT NULL DEFAULT 10 CHECK (five_hour_min_remaining BETWEEN 1 AND 99), weekly_min_remaining INTEGER NOT NULL DEFAULT 10 CHECK (weekly_min_remaining BETWEEN 1 AND 99));
+, name TEXT CHECK (name IS NULL OR length(trim(name)) BETWEEN 1 AND 100), usage_guard_enabled INTEGER NOT NULL DEFAULT 0 CHECK (usage_guard_enabled IN (0, 1)), five_hour_min_remaining INTEGER NOT NULL DEFAULT 10 CHECK (five_hour_min_remaining BETWEEN 1 AND 99), weekly_min_remaining INTEGER NOT NULL DEFAULT 10 CHECK (weekly_min_remaining BETWEEN 1 AND 99), resume_context_pending INTEGER NOT NULL DEFAULT 0 CHECK (resume_context_pending IN (0, 1)));
 
 CREATE TABLE IF NOT EXISTS criterion_evidence (
   criterion_id TEXT NOT NULL REFERENCES acceptance_criteria(id),
@@ -602,6 +602,6 @@ BEGIN
   SELECT RAISE(ABORT, 'invalid work item status transition');
 END;
 
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;
 
 COMMIT;

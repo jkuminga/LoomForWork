@@ -2,8 +2,8 @@
   "format_version": 1,
   "databases": {
     "state.db": {
-      "user_version": 3,
-      "sha256": "f39f57e198a954208307c027738835019b96f95e6dd3d538962060934a8a30c1"
+      "user_version": 4,
+      "sha256": "61d4a0cf63f5208613c0753704b22108bd7316225a73ffc606d4f484e6ed9829"
     },
     "memorygraph.db": {
       "user_version": 1,
