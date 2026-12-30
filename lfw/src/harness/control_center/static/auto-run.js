@@ -35,7 +35,7 @@
   let refreshing = false;
   let controlling = false;
   let controlError = "";
-  const labels = { queued: "시작 대기", pending: "대기", running: "실행 중", pause_requested: "중지 요청됨", cancelled: "종료", paused: "일시정지", completed: "완료", succeeded: "성공", interrupted: "중단", failed: "실패" };
+  const labels = { queued: "시작 대기", pending: "대기", running: "실행 중", pause_requested: "중지 요청됨", cancelled: "취소됨", paused: "일시정지", completed: "완료", succeeded: "성공", interrupted: "중단", failed: "실패" };
 
   // Only an observed transition opens a popup; historical completions stay quiet.
   const completionStatuses = new Map();
@@ -88,11 +88,11 @@
       interruptionFocus = document.activeElement;
       interruptionDialog.replaceChildren();
       const header = node("header", "", interruptionDialog);
-      node("h2", session.status === "paused" ? "오토런이 일시정지되었습니다" : "오토런 세션이 종료되었습니다", header).id = "auto-run-interruption-title";
+      node("h2", session.status === "paused" ? "오토런이 일시정지되었습니다" : "오토런 세션이 취소되었습니다", header).id = "auto-run-interruption-title";
       node("strong", session.name || `세션 ${id.slice(0, 8)}`, header);
       const body = node("div", "", interruptionDialog);
       body.className = "auto-run-completion-body";
-      node("p", session.status === "cancelled" ? "사용자 요청으로 오토런 세션을 종료했습니다."
+      node("p", session.status === "cancelled" ? "사용자 요청으로 오토런 세션을 취소했습니다."
         : session.pause_message || session.pause_reason || "오토런 세션이 일시정지되었습니다.", body);
       if (session.pause_message && session.pause_reason && session.pause_message !== session.pause_reason) {
         const raw = node("details", "", body);
@@ -104,7 +104,7 @@
         node("p", session.manual_conversation
           ? "같은 Codex 대화에서 이전 오류와 현재 상태를 확인하고 해결을 시도할 수 있습니다. 일시적인 오류라면 재개만으로 진행될 수 있습니다."
           : "저장된 Codex 대화가 없으므로 새 실행에서 현재 상태를 확인합니다. 일시적인 오류라면 재개만으로 진행될 수 있습니다.", body);
-      } else node("p", "종료한 오토런은 재개할 수 없습니다. 아래 명령은 Codex 대화 확인·수정용입니다.", body);
+      } else node("p", "취소한 오토런은 재개할 수 없습니다. 아래 명령은 Codex 대화 확인·수정용입니다.", body);
       node("h3", "직접 확인하고 수정하기", body);
       node("p", "같은 문제가 반복되거나 직접 확인하고 싶다면 터미널에서 아래 명령을 실행하세요. 직접 확인은 필수가 아닙니다.", body);
       const manual = session.manual_conversation;
@@ -908,7 +908,7 @@
       paused: ["Ⅱ", "작업이 일시정지되었습니다"],
       pause_requested: ["△", "현재 Run 종료 대기 중"],
       completed: ["✓", "정상 완료"],
-      cancelled: ["⊘", "세션이 종료되었습니다"],
+      cancelled: ["⊘", "세션이 취소되었습니다"],
     };
     let [symbol, message] = statusMessages[session.status] || ["•", labels[session.status] || session.status];
     let issue = false;
@@ -1105,7 +1105,7 @@
     if (session.status === "paused") {
       if (session.resume_kind === "final_check") action("최종 검토 재개", `resume-final-check/${encodeURIComponent(session.resume_final_run_id)}`, Boolean(session.process_problem));
       if (session.resume_kind === "work") action("재개", "resume", Boolean(session.process_problem));
-      action("세션 종료", "end", Boolean(session.process_problem));
+      action("세션 취소", "end", Boolean(session.process_problem));
       if (session.process_problem) node("p", session.process_problem, controls);
     }
     if (["paused", "cancelled"].includes(session.status)) {
@@ -1201,7 +1201,7 @@
     node("strong", selectedItem.title, title);
     pill(node("code", selectedItem.work_item_id, title), "id").classList.add("auto-run-inspector-id", "auto-run-wi-pill");
     const stateLabel = selectedItem === current && session.status === "paused" ? "일시정지"
-      : session.status === "cancelled" && selectedItem.status !== "completed" ? "종료"
+      : session.status === "cancelled" && selectedItem.status !== "completed" ? "취소됨"
         : labels[selectedItem.status] || selectedItem.status;
     pill(node("span", selectedItem.model, title), "model").classList.add("auto-run-inspector-model", "auto-run-wi-pill");
     const wiState = selectedItem === current && session.status === "paused" ? "paused"
