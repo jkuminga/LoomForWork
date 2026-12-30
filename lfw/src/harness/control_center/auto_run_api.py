@@ -9,7 +9,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
-from threading import Thread
+from threading import Lock, Thread
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,6 +34,35 @@ class SessionRequest(BaseModel):
     usage_guard_enabled: bool = Field(default=True, strict=True)
     five_hour_min_remaining: int = Field(default=10, ge=1, le=99, strict=True)
     weekly_min_remaining: int = Field(default=10, ge=1, le=99, strict=True)
+
+
+class InterruptionNotificationRequest(BaseModel):
+    """The popup's session snapshot; reject alerts for an outdated interruption."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str = Field(pattern=r"^(paused|cancelled)$")
+    updated_at: str = Field(min_length=1, max_length=80)
+
+
+def _notify_interruption(session: dict) -> bool:
+    """Best-effort macOS notification with a fixed system sound (Glass)."""
+    if sys.platform != "darwin":
+        return False
+    title = "Harness · 오토런 " + ("일시정지" if session["status"] == "paused" else "종료")
+    message = "오토런 세션이 중단되었습니다. 웹 콘솔에서 원인을 확인해 주세요."
+    # Pass text as argv, never interpolate session names or errors into AppleScript.
+    script = ('on run argv\n'
+              'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"\n'
+              'end run')
+    try:
+        result = subprocess.run(
+            ["/usr/bin/osascript", "-e", script, title, message],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=2, check=False,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def _record_launch_failure(
@@ -344,6 +373,9 @@ def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
 
 def create_router() -> APIRouter:
     router = APIRouter(prefix="/api/auto-run")
+    # One attempted alert per interruption, shared by all tabs in this server.
+    interruption_notifications: dict[str, tuple[str, str]] = {}
+    notification_lock = Lock()
 
     @router.get("/models")
     def models(request: Request) -> dict:
@@ -466,6 +498,27 @@ def create_router() -> APIRouter:
         if origin is not None and origin.rstrip("/") != str(request.base_url).rstrip("/"):
             raise HTTPException(status_code=403, detail="Cross-origin auto-run requests are unsupported")
 
+    @router.post("/sessions/{session_id}/interruption-notification")
+    def notify_interruption(session_id: str, payload: InterruptionNotificationRequest, request: Request) -> dict:
+        check_origin(request)
+        with notification_lock:
+            db = state_store.open_database(request.app.state.database_path)
+            try:
+                session = db.execute(
+                    "SELECT status, updated_at FROM auto_run_sessions WHERE id = ?", (session_id,),
+                ).fetchone()
+            finally:
+                db.close()
+            if session is None:
+                raise HTTPException(status_code=404, detail="오토런 세션이 없습니다.")
+            key = (payload.status, payload.updated_at)
+            if key != (session["status"], session["updated_at"]):
+                return {"notified": False}
+            if interruption_notifications.get(session_id) == key:
+                return {"notified": False}
+            interruption_notifications[session_id] = key
+        return {"notified": _notify_interruption(dict(session))}
+
     @router.post("/sessions", status_code=status.HTTP_201_CREATED)
     def start(payload: SessionRequest, request: Request) -> dict:
         check_origin(request)
@@ -491,6 +544,8 @@ def create_router() -> APIRouter:
         check_origin(request)
         database = request.app.state.database_path.resolve()
         auto_run.queue_resume(database, session_id)
+        with notification_lock:
+            interruption_notifications.pop(session_id, None)
         _launch_worker(database, session_id, request.app.state.memory_database_path)
         return detail(session_id, request)
 
@@ -499,6 +554,8 @@ def create_router() -> APIRouter:
         check_origin(request)
         database = request.app.state.database_path.resolve()
         auto_run.queue_resume(database, session_id, final_run_id=run_id)
+        with notification_lock:
+            interruption_notifications.pop(session_id, None)
         _launch_worker(database, session_id, request.app.state.memory_database_path)
         return detail(session_id, request)
 

@@ -1,4 +1,5 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from src.harness import auto_run, state_store
 from src.harness.control_center.app import create_app
-from src.harness.control_center.auto_run_api import _live_activity
+from src.harness.control_center.auto_run_api import _live_activity, _notify_interruption
 
 
 class ControlCenterAutoRunTests(unittest.TestCase):
@@ -153,6 +154,89 @@ class ControlCenterAutoRunTests(unittest.TestCase):
                 session = self.client.get(f"/api/auto-run/sessions/{session_id}").json()
                 self.assertEqual(session["pause_reason"], reason)
                 self.assertIn(message, session["pause_message"])
+
+    def test_interruption_alert_deduplicates_tabs_and_rearms_after_resume(self):
+        session_id = auto_run.create_session(self.database, self.wi, "test-model", self.root)
+        path = f"/api/auto-run/sessions/{session_id}"
+
+        def snapshot():
+            session = self.client.get(path).json()
+            return {key: session[key] for key in ("status", "updated_at")}
+
+        with state_store._transaction(self.database) as db:
+            auto_run._pause_session(db, session_id, "Stopped after current Run")
+        first = snapshot()
+        with patch("src.harness.control_center.auto_run_api._notify_interruption", return_value=True) as notify:
+            # Polling GETs have no notification side effects.
+            self.client.get("/api/auto-run")
+            self.client.get(path)
+            notify.assert_not_called()
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(lambda _: self.client.post(path + "/interruption-notification", json=first).json(), range(2)))
+            self.assertEqual(sum(result["notified"] for result in results), 1)
+            notify.assert_called_once()
+            with patch("src.harness.control_center.auto_run_api._launch_worker"):
+                self.assertEqual(self.client.post(path + "/resume").status_code, 200)
+            self.assertFalse(self.client.post(path + "/interruption-notification", json=first).json()["notified"])
+            with state_store._transaction(self.database) as db:
+                auto_run._pause_session(db, session_id, "Codex start failed")
+            self.assertTrue(self.client.post(path + "/interruption-notification", json=snapshot()).json()["notified"])
+            self.assertEqual(notify.call_count, 2)
+            self.assertEqual(self.client.post(path + "/end").status_code, 200)
+            self.assertTrue(self.client.post(path + "/interruption-notification", json=snapshot()).json()["notified"])
+            self.assertEqual(notify.call_count, 3)
+
+    def test_interruption_alert_rejects_stale_foreign_and_missing_sessions(self):
+        session_id = auto_run.create_session(self.database, self.wi, "test-model", self.root)
+        path = f"/api/auto-run/sessions/{session_id}/interruption-notification"
+        payload = {"status": "paused", "updated_at": "outdated"}
+        with patch("src.harness.control_center.auto_run_api._notify_interruption") as notify:
+            self.assertFalse(self.client.post(path, json=payload).json()["notified"])
+            self.assertEqual(self.client.post(path, json=payload, headers={"Origin": "https://other.example"}).status_code, 403)
+            self.assertEqual(self.client.post("/api/auto-run/sessions/missing/interruption-notification", json=payload).status_code, 404)
+            notify.assert_not_called()
+
+    def test_interruption_alert_failure_preserves_session_and_does_not_retry_on_poll(self):
+        session_id = auto_run.create_session(self.database, self.wi, "test-model", self.root)
+        with state_store._transaction(self.database) as db:
+            auto_run._pause_session(db, session_id, "Codex start failed")
+        path = f"/api/auto-run/sessions/{session_id}"
+        session = self.client.get(path).json()
+        payload = {key: session[key] for key in ("status", "updated_at")}
+        with patch("src.harness.control_center.auto_run_api._notify_interruption", return_value=False) as notify:
+            for _ in range(2):
+                response = self.client.post(path + "/interruption-notification", json=payload)
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(response.json()["notified"])
+            notify.assert_called_once()
+        self.assertEqual(self.client.get(path).json()["pause_reason"], "Codex start failed")
+
+
+class InterruptionNotificationTests(unittest.TestCase):
+    def test_macos_uses_applescript_notification_and_fixed_sound(self):
+        with patch("src.harness.control_center.auto_run_api.sys.platform", "darwin"), patch(
+            "src.harness.control_center.auto_run_api.subprocess.run", return_value=MagicMock(returncode=0),
+        ) as run:
+            for status in ("paused", "cancelled"):
+                self.assertTrue(_notify_interruption({"status": status}))
+                command = run.call_args.args[0]
+                self.assertEqual(command[:2], ["/usr/bin/osascript", "-e"])
+                self.assertIn('sound name "Glass"', command[2])
+                self.assertIn("display notification", command[2])
+                self.assertEqual(run.call_args.kwargs["timeout"], 2)
+
+    def test_unsupported_platform_and_applescript_failures_are_safe(self):
+        with patch("src.harness.control_center.auto_run_api.sys.platform", "linux"), patch(
+            "src.harness.control_center.auto_run_api.subprocess.run",
+        ) as run:
+            self.assertFalse(_notify_interruption({"status": "paused"}))
+            run.assert_not_called()
+        with patch("src.harness.control_center.auto_run_api.sys.platform", "darwin"):
+            for error in (FileNotFoundError(), subprocess.TimeoutExpired("osascript", 2)):
+                with self.subTest(error=error), patch("src.harness.control_center.auto_run_api.subprocess.run", side_effect=error):
+                    self.assertFalse(_notify_interruption({"status": "paused"}))
+            with patch("src.harness.control_center.auto_run_api.subprocess.run", return_value=MagicMock(returncode=1)):
+                self.assertFalse(_notify_interruption({"status": "paused"}))
 
 
 class ActivityMcpErrorTests(unittest.TestCase):
