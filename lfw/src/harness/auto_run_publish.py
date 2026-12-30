@@ -11,7 +11,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from . import state_store
+from . import auto_run_notifications, state_store
 
 
 def _command(cwd: str, *args: str) -> str:
@@ -52,7 +52,7 @@ def _repository(remote: str) -> str:
 
 def _result(database_path: Path, session_id: str, status: str, *,
             pr_url: str | None = None, error: str | None = None) -> dict:
-    with state_store._transaction(database_path) as db:
+    with auto_run_notifications.session_transaction(database_path) as db:
         db.execute(
             """
             UPDATE auto_run_sessions SET publish_status = ?, pr_url = ?, publish_error = ?, updated_at = ?

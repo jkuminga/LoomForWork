@@ -14,7 +14,7 @@ from threading import Thread
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import auto_run, auto_run_publish, shared_paths, state_store
+from .. import auto_run_notifications, auto_run, auto_run_publish, shared_paths, state_store
 from . import codex_models
 
 
@@ -39,7 +39,7 @@ class SessionRequest(BaseModel):
 def _record_launch_failure(
     database: Path, session_id: str, reason: str, worker_pid: int | None = None,
 ) -> None:
-    with state_store._transaction(database) as db:
+    with auto_run_notifications.session_transaction(database) as db:
         owned = db.execute(
             """
             SELECT status, pause_reason FROM auto_run_sessions WHERE id = ?

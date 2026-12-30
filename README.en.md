@@ -225,6 +225,30 @@ bun run worktree:setup
 
 &nbsp;
 
+## ▶️ Auto-run mode
+
+<!-- TODO: Document session creation, work item assignment, pause/resume, completion, and PR publication. -->
+
+### Connect Slack
+
+Connect a Slack Incoming Webhook (a secret URL for posting to a specific channel) to receive notifications for **pauses, unexpected interruptions, and completion**. Sessions explicitly ended by the user do not send a notification. Completion notifications wait for the PR publication result and include the PR link on success. If there are no changes or publication fails, the notification explains that outcome.
+
+To create a webhook:
+
+1. Open [Slack app management](https://api.slack.com/apps) and create an app for your workspace.
+2. Open **Incoming Webhooks** and turn on **Activate Incoming Webhooks**.
+3. Select **Add New Webhook to Workspace**, choose the destination channel, and authorize the app.
+4. Copy the URL under **Webhook URLs for Your Workspace**. See [Slack's official guide](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) for details.
+
+Configure either of the following:
+
+- Set `HARNESS_SLACK_WEBHOOK_URL` in the environment used to start the web console. Environment changes do not affect consoles or workers that are already running.
+- Alternatively, create `slack-webhook.url` next to the actual state database and save the webhook URL as a single line. The default location is `harness-data/slack-webhook.url` under the Git common directory, outside Git tracking. Set file permissions to `600` so only its owner can read and write it. File settings are read on the next observed state change.
+
+A nonempty environment variable takes precedence over the file. No notifications are sent when neither is configured. Do not include the webhook URL in chat, logs, or commits.
+
+Notifications use one request with a 3-second network timeout after the state is committed. Delivery failure does not roll back session state. Automatic retries and delivery guarantees after forced process termination are not provided. See the [Slack notification design](docs/designs/auto-run-slack-notifications.md) for details.
+
 ## 🔄 Updates
 
 To apply an available update, run:

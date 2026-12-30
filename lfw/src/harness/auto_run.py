@@ -14,7 +14,7 @@ import sys
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from . import auto_run_publish, codex_usage, runtime_binding, shared_paths, state_store
+from . import auto_run_notifications, auto_run_publish, codex_usage, runtime_binding, shared_paths, state_store
 
 REQUEST_ENV = "HARNESS_AUTO_RUN_REQUEST_ID"
 
@@ -172,7 +172,7 @@ def reconcile_worker_exit(database_path: str | Path, session_id: str | None = No
     for session in sessions:
         if _process_status(session["worker_pid"], session["worker_process_started_at"]) != "exited":
             continue
-        with state_store._transaction(database_path) as db:
+        with auto_run_notifications.session_transaction(database_path) as db:
             db.execute(
                 """
                 UPDATE auto_run_sessions SET status = 'paused', worker_pid = NULL,
@@ -261,7 +261,7 @@ def _resume(
     reason = None
     reserved = None
     approved = False
-    with state_store._transaction(database_path) as db:
+    with auto_run_notifications.session_transaction(database_path) as db:
         session = state_store._require_row(
             db, "SELECT * FROM auto_run_sessions WHERE id = ?", (session_id,), "auto-run session",
         )
@@ -857,6 +857,7 @@ def run_turn(
     command.append(f"a/ {work_item_id}")
     env = os.environ.copy()
     env.pop("HARNESS_STATE_DATABASE", None)
+    env.pop(auto_run_notifications.WEBHOOK_ENV, None)
     env.update(HARNESS_STATE_DB=str(Path(database_path).resolve()))
     env[REQUEST_ENV] = request_id
     env["HARNESS_PROJECT_ROOT"] = item["worktree_path"]
@@ -917,7 +918,7 @@ def run_turn(
             launch_error = str(error)
         raise
     finally:
-        with state_store._transaction(database_path) as db:
+        with auto_run_notifications.session_transaction(database_path) as db:
             result = state_store._require_row(
                 db, """
                 SELECT q.*, r.status AS run_status, r.ended_at AS run_ended_at, r.termination_reason
@@ -1040,14 +1041,14 @@ def main() -> None:
                 # WI and session completion have already committed.
                 print(f"PR 게시 처리 오류: {error}", file=sys.stderr, flush=True)
         except _StopRequested as error:
-            with state_store._transaction(database_path) as db:
+            with auto_run_notifications.session_transaction(database_path) as db:
                 pending = _open_request(db, session_id)
                 if pending is not None and pending["status"] == "pending" and pending["codex_pid"] is None:
                     _cancel_request(db, pending, str(error))
                 _pause_session(db, session_id, str(error))
         finally:
             failure = sys.exc_info()[1]
-            with state_store._transaction(database_path) as db:
+            with auto_run_notifications.session_transaction(database_path) as db:
                 owned = db.execute(
                     "SELECT 1 FROM auto_run_sessions WHERE id = ? AND worker_pid = ?",
                     (session_id, os.getpid()),

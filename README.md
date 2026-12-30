@@ -225,6 +225,30 @@ bun run worktree:setup
 
 
 
+## ▶️ 오토런 모드
+
+<!-- TODO: 오토런 세션 생성, 작업 배정, 일시정지·재개, 완료 및 PR 게시 사용법을 정리한다. -->
+
+### Slack 연결 방법
+
+Slack Incoming Webhook(지정 채널에 메시지를 보내는 비밀 URL)을 연결하면 오토런의 **일시정지·이상 중단·정상 완료**를 알립니다. 사용자가 직접 종료한 세션은 알리지 않습니다. 정상 완료 알림은 PR 게시 결과가 확정된 뒤 전송하며, 성공 시 PR 링크를 포함합니다. 변경 사항이 없거나 게시에 실패하면 그 상태를 안내합니다.
+
+Webhook URL은 다음 순서로 발급합니다.
+
+1. [Slack 앱 관리](https://api.slack.com/apps)에서 사용할 워크스페이스의 앱을 생성합니다.
+2. **Incoming Webhooks**에서 **Activate Incoming Webhooks**를 켭니다.
+3. **Add New Webhook to Workspace**를 눌러 알림을 받을 채널을 고르고 허용합니다.
+4. **Webhook URLs for Your Workspace**에 생성된 URL을 복사합니다.
+
+설정은 다음 중 하나를 사용합니다.
+
+- 웹 콘솔을 시작하는 환경에 `HARNESS_SLACK_WEBHOOK_URL`을 설정합니다. 이미 실행 중인 콘솔·워커에는 환경 변수 변경이 반영되지 않습니다.
+- 또는 실제 상태 DB와 같은 디렉터리에 `slack-webhook.url` 파일을 만들고 Webhook URL 한 줄을 저장합니다. 기본 위치는 Git 공통 디렉터리 아래 `harness-data/slack-webhook.url`이며 Git 추적 대상이 아닙니다. 파일 권한은 소유자만 읽고 쓸 수 있는 `600`을 권장합니다. 파일 설정은 다음 상태 변동부터 읽습니다.
+
+환경 변수 값이 있으면 파일보다 우선합니다. 미설정이면 발송하지 않습니다. Webhook URL을 채팅·로그·커밋에 포함하지 마세요. [Slack의 Webhook 생성 안내](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)에서 발급할 수 있습니다.
+
+알림은 상태 저장 후 제한시간 3초의 단발 요청으로 보내며, 전송 실패가 세션 상태를 되돌리지 않습니다. 자동 재시도나 프로세스 강제 종료 시 전달 보장은 제공하지 않습니다. 자세한 동작은 [Slack 알림 설계](docs/designs/auto-run-slack-notifications.md)를 참고하세요.
+
 ## 🔄 업데이트 적용 방식
 
 아래 명령어를 통해서 필요한 업데이트를 진행할 수 있습니다.

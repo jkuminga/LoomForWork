@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import subprocess
 import tempfile
@@ -8,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from src.harness import auto_run, auto_run_publish, state_store
+from src.harness import auto_run, auto_run_notifications, auto_run_publish, state_store
 
 
 class AutoRunPublishTests(unittest.TestCase):
@@ -86,6 +87,29 @@ class AutoRunPublishTests(unittest.TestCase):
         with patch.object(auto_run_publish, "_command") as command:
             self.assertEqual(auto_run_publish.publish_session(self.database, session)["publish_status"], "skipped")
         command.assert_not_called()
+
+    def test_slack_notification_follows_actual_publication_and_reuses_pr_link(self):
+        webhook = "https://hooks.slack.com/services/TEST/CHANNEL/secret"
+        url = "https://github.example.test/example/test/pull/42"
+        with (
+            patch.dict(os.environ, {auto_run_notifications.WEBHOOK_ENV: webhook}),
+            patch.object(auto_run_notifications, "_send") as send,
+        ):
+            session = self.complete()
+            send.assert_not_called()
+            original = auto_run_publish._command
+
+            def command(cwd, *args):
+                if args[:3] == ("gh", "pr", "list"):
+                    return json.dumps([{"url": url, "headRefName": "auto-run/test", "baseRefName": "master", "isCrossRepository": False}])
+                return original(cwd, *args)
+
+            with patch.object(auto_run_publish, "_command", side_effect=command):
+                auto_run_publish.publish_session(self.database, session)
+                auto_run_publish.publish_session(self.database, session)
+            send.assert_called_once()
+            self.assertIn(url, send.call_args.args[1]["text"])
+            self.assertIn("2/2 완료", send.call_args.args[1]["text"])
 
     def test_git_completion_allows_concurrent_database_writes(self):
         original = auto_run._commit_reviewed_changes
