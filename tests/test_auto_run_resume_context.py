@@ -84,7 +84,7 @@ class ResumeContextTests(unittest.TestCase):
             db.execute('UPDATE auto_run_sessions SET worktree_path=?',(path,))
             db.execute('UPDATE auto_run_session_items SET codex_thread_id=?',('thread-123',))
         manual=self.client.get(url).json()['manual_conversation']
-        self.assertEqual(shlex.split(manual['command']),['env','-u',auto_run.REQUEST_ENV,'codex','resume','thread-123','-C',path])
+        self.assertEqual(shlex.split(manual['command']),['env','-u',auto_run.REQUEST_ENV,'codex','--no-daemon','resume','thread-123','-C',path])
         with state_store._transaction(self.db) as db:
             db.execute("UPDATE auto_run_sessions SET status='cancelled'")
         detail=self.client.get(url).json()

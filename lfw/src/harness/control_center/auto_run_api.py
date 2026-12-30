@@ -336,7 +336,7 @@ def _session_detail(db: sqlite3.Connection, session_id: str) -> dict:
         "manual_conversation": {
             "work_item_id": current["work_item_id"],
             "thread_id": current["codex_thread_id"],
-            "command": shlex.join(["env", "-u", auto_run.REQUEST_ENV, "codex", "resume",
+            "command": shlex.join(["env", "-u", auto_run.REQUEST_ENV, "codex", "--no-daemon", "resume",
                                    current["codex_thread_id"], "-C", session["worktree_path"]]),
         } if session["status"] in ("paused", "cancelled") and current and current["codex_thread_id"] else None,
     }
