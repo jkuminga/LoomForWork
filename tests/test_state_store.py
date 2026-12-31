@@ -500,6 +500,22 @@ class StateStoreLifecycleTests(unittest.TestCase):
         )
         self.assertEqual(draft_capabilities["allowed_statuses"], ["cancelled"])
         self.assertTrue(draft_capabilities["can_delete"])
+        feature = state_store.create_feature(
+            title="초안 연결 대상", goal="초안의 Feature 연결 편집을 검증한다.",
+            actor="test", database_path=self.database_path,
+        )
+        for feature_id in (feature["id"], None):
+            with self.subTest(feature_id=feature_id):
+                state_store.revise_work_item(
+                    draft["id"], feature_id=feature_id, actor="test",
+                    database_path=self.database_path,
+                )
+                persisted_draft = state_store.get_work_item(
+                    draft["id"], database_path=self.database_path,
+                )
+                self.assertEqual(persisted_draft["feature_id"], feature_id)
+                self.assertEqual(persisted_draft["is_draft"], 1)
+                self.assertEqual(persisted_draft["status"], "backlog")
         cancelled_draft = state_store.change_work_item_status(
             draft["id"], "cancelled", actor="test", reason="더 이상 필요 없음",
             database_path=self.database_path,
